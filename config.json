@@ -1,0 +1,27 @@
+{
+  "http_api": {
+    "bind": "127.0.0.1",
+    "port": 9191,
+    "api_key": "",
+    "cors_allowed_origins": [
+      "http://127.0.0.1:9191",
+      "http://localhost:9191"
+    ]
+  },
+  "tcp_bridge": {
+    "enabled": true,
+    "bind": "0.0.0.0",
+    "idle_timeout_ms": 2000,
+    "allowed_ips": [
+      "127.0.0.1",
+      "192.168.0.0/16",
+      "10.0.0.0/8",
+      "172.16.0.0/12"
+    ],
+    "mappings": []
+  },
+  "logging": {
+    "dir": "logs",
+    "max_memory_entries": 500
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "http_api": {
+    "bind": "127.0.0.1",
+    "port": 9191,
+    "api_key": "",
+    "cors_allowed_origins": [
+      "https://lis.contoh-rs.id",
+      "https://simrs.contoh-rs.id"
+    ]
+  },
+  "tcp_bridge": {
+    "enabled": true,
+    "bind": "0.0.0.0",
+    "idle_timeout_ms": 2000,
+    "allowed_ips": [
+      "127.0.0.1",
+      "192.168.1.0/24"
+    ],
+    "mappings": [
+      {
+        "port": 9100,
+        "printer": "EPSON LX-310 ESC/P",
+        "label": "Loket Dot-Matrix",
+        "enabled": true
+      },
+      {
+        "port": 9101,
+        "printer": "HP LaserJet Pro",
+        "label": "Admin Laser",
+        "enabled": true
+      }
+    ]
+  }
+}

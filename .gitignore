@@ -1,0 +1,18 @@
+# Local override config (contains site-specific IPs, LIS domains, API keys)
+config.local.json
+
+# Runtime logs
+logs/*
+!logs/.gitkeep
+
+# Build artifacts & binaries
+dist/
+*.exe
+universal-printer-server
+UniversalPrinterServer
+*.AppImage
+
+# OS / IDE clutter
+.DS_Store
+Thumbs.db
+*.swp

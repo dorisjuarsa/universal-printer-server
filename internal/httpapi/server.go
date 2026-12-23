@@ -1,0 +1,445 @@
+package httpapi
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"io/fs"
+	"net/http"
+	"runtime"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/dorisjuarsa/universal-printer-server/internal/audit"
+	"github.com/dorisjuarsa/universal-printer-server/internal/config"
+	"github.com/dorisjuarsa/universal-printer-server/internal/spooler"
+	"github.com/dorisjuarsa/universal-printer-server/internal/tcpbridge"
+	"github.com/dorisjuarsa/universal-printer-server/internal/transport"
+)
+
+const AppVersion = "1.0.0"
+
+// Server exposes the Local HTTP JSON Print API (Cloudflare CORS + PNA ready)
+// and serves the Embedded Web UI.
+type Server struct {
+	cfgMgr    *config.Manager
+	router    *transport.Router
+	bridge    *tcpbridge.Bridge
+	auditLog  *audit.Logger
+	uiFS      fs.FS
+	startedAt time.Time
+	onRestart func()
+}
+
+// New creates an HTTP API + Embedded UI server.
+func New(
+	cfgMgr *config.Manager,
+	router *transport.Router,
+	bridge *tcpbridge.Bridge,
+	auditLog *audit.Logger,
+	uiFS fs.FS,
+	onRestart func(),
+) *Server {
+	return &Server{
+		cfgMgr:    cfgMgr,
+		router:    router,
+		bridge:    bridge,
+		auditLog:  auditLog,
+		uiFS:      uiFS,
+		startedAt: time.Now(),
+		onRestart: onRestart,
+	}
+}
+
+// Handler returns the root http.Handler with CORS/PNA middleware and routes.
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+
+	mux.HandleFunc("/api/health", s.handleHealth)
+	mux.HandleFunc("/api/printers", s.handlePrinters)
+	mux.HandleFunc("/api/print/raw", s.handlePrintRaw)
+	mux.HandleFunc("/api/print/test", s.handlePrintTest)
+	mux.HandleFunc("/api/bridge/restart", s.handleBridgeRestart)
+	mux.HandleFunc("/api/config", s.handleConfig)
+	mux.HandleFunc("/api/logs", s.handleLogs)
+
+	if s.uiFS != nil {
+		fileServer := http.FileServer(http.FS(s.uiFS))
+		mux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasPrefix(r.URL.Path, "/api/") {
+				writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "endpoint tidak ditemukan"})
+				return
+			}
+			w.Header().Set("Cache-Control", "no-store")
+			fileServer.ServeHTTP(w, r)
+		}))
+	}
+
+	return s.corsAndAuthMiddleware(mux)
+}
+
+func (s *Server) corsAndAuthMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.URL.Path, "/api/") {
+			next.ServeHTTP(w, r)
+			return
+		}
+
+		cfg := s.cfgMgr.Get()
+		origin := r.Header.Get("Origin")
+
+		// Always emit Vary & Private Network Access header so HTTPS Cloudflare sites
+		// can reach http://127.0.0.1:9191 without Chrome/Edge PNA blocking.
+		w.Header().Add("Vary", "Origin")
+		w.Header().Add("Vary", "Access-Control-Request-Private-Network")
+		w.Header().Set("Access-Control-Allow-Private-Network", "true")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-API-Key")
+
+		if origin != "" {
+			matched, ok := config.MatchCORSOrigin(origin, cfg.HTTPAPI.CORSAllowedOrigins, cfg.HTTPAPI.Port)
+			if !ok {
+				if r.Method == http.MethodOptions {
+					w.WriteHeader(http.StatusForbidden)
+					return
+				}
+				writeJSON(w, http.StatusForbidden, map[string]any{
+					"ok":    false,
+					"error": fmt.Sprintf("Origin %q tidak diizinkan pada whitelist CORS", origin),
+				})
+				return
+			}
+			w.Header().Set("Access-Control-Allow-Origin", matched)
+		}
+
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+
+		// Optional API Key check (skip for /api/health and same-origin local dashboard UI)
+		if cfg.HTTPAPI.APIKey != "" && r.URL.Path != "/api/health" && !isSameOriginDashboard(r, cfg.HTTPAPI.Port) {
+			provided := strings.TrimSpace(r.Header.Get("X-API-Key"))
+			if provided != cfg.HTTPAPI.APIKey {
+				writeJSON(w, http.StatusUnauthorized, map[string]any{
+					"ok":    false,
+					"error": "X-API-Key tidak valid atau belum disertakan",
+				})
+				return
+			}
+		}
+
+		next.ServeHTTP(w, r)
+	})
+}
+
+func isSameOriginDashboard(r *http.Request, apiPort int) bool {
+	// If request comes from a cross-origin web app, Origin header will be non-local.
+	origin := strings.TrimSpace(r.Header.Get("Origin"))
+	local1 := fmt.Sprintf("http://127.0.0.1:%d", apiPort)
+	local2 := fmt.Sprintf("http://localhost:%d", apiPort)
+	if origin != "" {
+		lo := strings.ToLower(strings.TrimRight(origin, "/"))
+		return lo == local1 || lo == local2
+	}
+	ref := strings.ToLower(strings.TrimSpace(r.Header.Get("Referer")))
+	return strings.HasPrefix(ref, local1+"/") || strings.HasPrefix(ref, local2+"/")
+}
+
+func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		methodNotAllowed(w)
+		return
+	}
+	cfg := s.cfgMgr.Get()
+	okCount, errCount := s.auditLog.Stats()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":               true,
+		"status":           "online",
+		"app":              "Universal Printer Server",
+		"version":          AppVersion,
+		"os":               runtime.GOOS,
+		"arch":             runtime.GOARCH,
+		"uptime_seconds":   int64(time.Since(s.startedAt).Seconds()),
+		"started_at":       s.startedAt.Format(time.RFC3339),
+		"api_address":      fmt.Sprintf("http://%s:%d", cfg.HTTPAPI.Bind, cfg.HTTPAPI.Port),
+		"tcp_enabled":      cfg.TCPBridge.Enabled,
+		"active_tcp_ports": s.bridge.ActivePorts(),
+		"stats": map[string]int64{
+			"print_ok":    okCount,
+			"print_error": errCount,
+		},
+	})
+}
+
+func (s *Server) handlePrinters(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		methodNotAllowed(w)
+		return
+	}
+	printers, pErr := s.router.ListPrinters()
+	serialPorts, sErr := s.router.ListSerialPorts()
+
+	var warnings []string
+	if pErr != nil {
+		warnings = append(warnings, pErr.Error())
+	}
+	if sErr != nil {
+		warnings = append(warnings, sErr.Error())
+	}
+	if printers == nil {
+		printers = []spooler.PrinterInfo{}
+	}
+	if serialPorts == nil {
+		serialPorts = []transport.SerialPortInfo{}
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":           true,
+		"printers":     printers,
+		"serial_ports": serialPorts,
+		"tcp_mappings": s.bridge.Statuses(),
+		"warnings":     warnings,
+	})
+}
+
+func (s *Server) handlePrintRaw(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w)
+		return
+	}
+
+	body, err := io.ReadAll(io.LimitReader(r.Body, 32*1024*1024))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "gagal membaca body permintaan"})
+		return
+	}
+
+	var req transport.PrintRequest
+	if err := json.Unmarshal(body, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": fmt.Sprintf("JSON tidak valid: %v", err)})
+		return
+	}
+
+	res, sendErr := s.router.Send(req)
+
+	source := fmt.Sprintf("HTTP API (%s)", r.RemoteAddr)
+	if origin := r.Header.Get("Origin"); origin != "" {
+		source = fmt.Sprintf("Web API (%s)", origin)
+	}
+	entry := audit.Entry{
+		Source:     source,
+		TargetType: res.TargetType,
+		Target:     res.Target,
+		Protocol:   res.Protocol,
+		Bytes:      res.Bytes,
+		Copies:     res.Copies,
+		DurationMs: res.DurationMs,
+		Status:     "OK",
+	}
+	if entry.TargetType == "" {
+		entry.TargetType = req.TargetType
+		if entry.TargetType == "" {
+			entry.TargetType = "spooler"
+		}
+	}
+	if entry.Target == "" {
+		entry.Target = req.Target
+	}
+	if entry.Protocol == "" {
+		entry.Protocol = strings.ToUpper(req.Protocol)
+		if entry.Protocol == "" {
+			entry.Protocol = "RAW"
+		}
+	}
+	if sendErr != nil {
+		entry.Status = "ERROR"
+		entry.Message = sendErr.Error()
+		s.auditLog.Record(entry)
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"ok":    false,
+			"error": sendErr.Error(),
+		})
+		return
+	}
+
+	s.auditLog.Record(entry)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":     true,
+		"result": res,
+	})
+}
+
+type testPrintRequest struct {
+	TargetType string `json:"target_type"`
+	Target     string `json:"target"`
+	TestType   string `json:"test_type"` // "RAW", "ZPL", "ESCPOS"
+	BaudRate   int    `json:"baud_rate"`
+}
+
+func (s *Server) handlePrintTest(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w)
+		return
+	}
+
+	var req testPrintRequest
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1*1024*1024)).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": fmt.Sprintf("JSON tidak valid: %v", err)})
+		return
+	}
+
+	proto, payload := transport.BuildTestPayload(req.TestType, req.Target)
+	res, err := s.router.SendRaw(req.TargetType, req.Target, proto, "UniversalPrinterServer Test Print", payload, 1, req.BaudRate)
+
+	entry := audit.Entry{
+		Source:     "Test Print",
+		TargetType: res.TargetType,
+		Target:     res.Target,
+		Protocol:   proto,
+		Bytes:      len(payload),
+		Copies:     1,
+		DurationMs: res.DurationMs,
+		Status:     "OK",
+		Message:    fmt.Sprintf("Test print %s", proto),
+	}
+	if entry.TargetType == "" {
+		entry.TargetType = req.TargetType
+	}
+	if entry.Target == "" {
+		entry.Target = req.Target
+	}
+	if err != nil {
+		entry.Status = "ERROR"
+		entry.Message = err.Error()
+		s.auditLog.Record(entry)
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+
+	s.auditLog.Record(entry)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":     true,
+		"result": res,
+	})
+}
+
+func (s *Server) handleBridgeRestart(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w)
+		return
+	}
+
+	_ = s.cfgMgr.Reload()
+	cfg := s.cfgMgr.Get()
+	statuses := s.bridge.Restart(cfg.TCPBridge)
+	printers, _ := s.router.ListPrinters()
+	serialPorts, _ := s.router.ListSerialPorts()
+
+	if s.onRestart != nil {
+		s.onRestart()
+	}
+
+	s.auditLog.Record(audit.Entry{
+		Source:     "SYSTEM",
+		TargetType: "system",
+		Target:     "Print Bridge",
+		Protocol:   "INFO",
+		Status:     "OK",
+		Message:    fmt.Sprintf("Print Bridge direstart (%d port TCP aktif, %d printer terdeteksi)", len(s.bridge.ActivePorts()), len(printers)),
+	})
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":           true,
+		"message":      "Print Bridge berhasil direstart dan daftar printer diperbarui",
+		"tcp_mappings": statuses,
+		"printers":     printers,
+		"serial_ports": serialPorts,
+	})
+}
+
+func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":         true,
+			"config":     s.cfgMgr.Get(),
+			"local_path": s.cfgMgr.LocalPath(),
+		})
+	case http.MethodPut, http.MethodPost:
+		var next config.Config
+		if err := json.NewDecoder(io.LimitReader(r.Body, 2*1024*1024)).Decode(&next); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": fmt.Sprintf("JSON konfigurasi tidak valid: %v", err)})
+			return
+		}
+		prev := s.cfgMgr.Get()
+		if err := s.cfgMgr.SaveLocal(next); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+
+		saved := s.cfgMgr.Get()
+		statuses := s.bridge.Restart(saved.TCPBridge)
+		if s.onRestart != nil {
+			s.onRestart()
+		}
+
+		needAppRestart := prev.HTTPAPI.Bind != saved.HTTPAPI.Bind || prev.HTTPAPI.Port != saved.HTTPAPI.Port
+
+		s.auditLog.Record(audit.Entry{
+			Source:     "SYSTEM",
+			TargetType: "system",
+			Target:     "config.local.json",
+			Protocol:   "INFO",
+			Status:     "OK",
+			Message:    "Konfigurasi tersimpan ke config.local.json dan TCP Bridge diterapkan ulang",
+		})
+
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":               true,
+			"config":           saved,
+			"tcp_mappings":     statuses,
+			"need_app_restart": needAppRestart,
+			"message":          "Konfigurasi berhasil disimpan ke config.local.json",
+		})
+	default:
+		methodNotAllowed(w)
+	}
+}
+
+func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		limit := 200
+		if raw := r.URL.Query().Get("limit"); raw != "" {
+			if parsed, err := strconv.Atoi(raw); err == nil && parsed > 0 && parsed <= 1000 {
+				limit = parsed
+			}
+		}
+		okCount, errCount := s.auditLog.Stats()
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":   true,
+			"logs": s.auditLog.List(limit),
+			"stats": map[string]int64{
+				"print_ok":    okCount,
+				"print_error": errCount,
+			},
+		})
+	case http.MethodDelete:
+		s.auditLog.Clear()
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message": "Log tampilan dibersihkan"})
+	default:
+		methodNotAllowed(w)
+	}
+}
+
+func methodNotAllowed(w http.ResponseWriter) {
+	writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "metode HTTP tidak diizinkan"})
+}
+
+func writeJSON(w http.ResponseWriter, status int, payload any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(payload)
+}
