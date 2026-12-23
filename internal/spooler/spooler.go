@@ -13,6 +13,65 @@ type PrinterInfo struct {
 	Status    string `json:"status"` // "Online", "Offline", "Paused", "Error", "Unknown"
 	IsDefault bool   `json:"is_default"`
 	Online    bool   `json:"online"`
+	IsVirtual bool   `json:"is_virtual"`
+}
+
+// DetectVirtualPrinter returns true for software/virtual printers such as
+// OneNote, Microsoft Print to PDF, XPS Document Writer, Fax, Adobe PDF, etc.
+func DetectVirtualPrinter(name, port, driver string) bool {
+	ln := strings.ToLower(strings.TrimSpace(name))
+	lp := strings.ToLower(strings.TrimSpace(port))
+	ld := strings.ToLower(strings.TrimSpace(driver))
+
+	if ln == "fax" || strings.HasPrefix(ln, "fax ") || strings.HasSuffix(ln, " fax") {
+		return true
+	}
+
+	virtualNames := []string{
+		"onenote",
+		"microsoft print to pdf",
+		"microsoft xps document writer",
+		"microsoft shared fax",
+		"windows fax",
+		"adobe pdf",
+		"foxit pdf",
+		"foxit reader pdf",
+		"cutepdf",
+		"bullzip pdf",
+		"nitro pdf",
+		"pdfcreator",
+		"pdf24",
+		"anydesk printer",
+		"teamviewer",
+		"snagit",
+		"primopdf",
+		"dopdf",
+		"novapdf",
+	}
+	for _, kw := range virtualNames {
+		if strings.Contains(ln, kw) || strings.Contains(ld, kw) {
+			return true
+		}
+	}
+
+	virtualPorts := []string{
+		"portprompt:",
+		"shrfax:",
+		"file:",
+		"nul:",
+		"xpsport:",
+		"microsoft.office.onenote",
+		"onenote",
+		"pdf",
+		"anydesk",
+	}
+	for _, vp := range virtualPorts {
+		if lp == vp || strings.HasPrefix(lp, vp) || strings.Contains(lp, "onenote") {
+			return true
+		}
+	}
+
+	return false
 }
 
 // Spooler abstracts raw printing across operating systems (Windows winspool.drv, Linux CUPS).

@@ -73,6 +73,7 @@ func (l *linuxSpooler) ListPrinters() ([]PrinterInfo, error) {
 			Status:    status,
 			Online:    online,
 			IsDefault: name == defaultPrinter,
+			IsVirtual: DetectVirtualPrinter(name, ports[name], ""),
 		})
 	}
 	return printers, nil

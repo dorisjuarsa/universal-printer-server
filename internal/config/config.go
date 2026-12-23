@@ -18,12 +18,23 @@ type Config struct {
 	Logging   LoggingConfig   `json:"logging"`
 }
 
+// PrinterProfile maps a logical API alias (e.g. "default", "label", "struk", "dokumen")
+// to a concrete local printer, Bluetooth/Serial COM port, or LAN TCP Relay target.
+type PrinterProfile struct {
+	Alias      string `json:"alias"`
+	TargetType string `json:"target_type"` // "spooler", "serial", "tcp"
+	Target     string `json:"target"`
+	Protocol   string `json:"protocol"` // "ZPL", "TSPL", "ESCPOS", "ESCP", "RAW"
+	BaudRate   int    `json:"baud_rate,omitempty"`
+}
+
 // HTTPAPIConfig configures the local HTTP JSON Print API & Embedded Web UI.
 type HTTPAPIConfig struct {
-	Bind               string   `json:"bind"`
-	Port               int      `json:"port"`
-	APIKey             string   `json:"api_key"`
-	CORSAllowedOrigins []string `json:"cors_allowed_origins"`
+	Bind               string           `json:"bind"`
+	Port               int              `json:"port"`
+	APIKey             string           `json:"api_key"`
+	CORSAllowedOrigins []string         `json:"cors_allowed_origins"` // Empty = allow all origins for print API
+	Profiles           []PrinterProfile `json:"profiles"`
 }
 
 // TCPBridgeConfig configures the RAW TCP 9100+ Print Server.
@@ -31,7 +42,7 @@ type TCPBridgeConfig struct {
 	Enabled       bool         `json:"enabled"`
 	Bind          string       `json:"bind"`
 	IdleTimeoutMs int          `json:"idle_timeout_ms"`
-	AllowedIPs    []string     `json:"allowed_ips"`
+	AllowedIPs    []string     `json:"allowed_ips"` // Empty = delegated to OS Firewall / LAN
 	Mappings      []TCPMapping `json:"mappings"`
 }
 
@@ -49,29 +60,32 @@ type LoggingConfig struct {
 	MaxMemoryEntries int    `json:"max_memory_entries"`
 }
 
+// DefaultProfiles returns standard logical aliases for Web LIS / office print APIs.
+func DefaultProfiles() []PrinterProfile {
+	return []PrinterProfile{
+		{Alias: "default", TargetType: "spooler", Target: "", Protocol: "RAW"},
+		{Alias: "label", TargetType: "spooler", Target: "", Protocol: "ZPL"},
+		{Alias: "struk", TargetType: "spooler", Target: "", Protocol: "ESCPOS"},
+		{Alias: "dokumen", TargetType: "spooler", Target: "", Protocol: "RAW"},
+	}
+}
+
 // DefaultConfig returns clean default settings safe for public repositories.
 func DefaultConfig() Config {
 	return Config{
 		HTTPAPI: HTTPAPIConfig{
-			Bind:   "127.0.0.1",
-			Port:   9191,
-			APIKey: "",
-			CORSAllowedOrigins: []string{
-				"http://127.0.0.1:9191",
-				"http://localhost:9191",
-			},
+			Bind:               "127.0.0.1",
+			Port:               9191,
+			APIKey:             "",
+			CORSAllowedOrigins: []string{},
+			Profiles:           DefaultProfiles(),
 		},
 		TCPBridge: TCPBridgeConfig{
 			Enabled:       true,
 			Bind:          "0.0.0.0",
 			IdleTimeoutMs: 2000,
-			AllowedIPs: []string{
-				"127.0.0.1",
-				"192.168.0.0/16",
-				"10.0.0.0/8",
-				"172.16.0.0/12",
-			},
-			Mappings: []TCPMapping{},
+			AllowedIPs:    []string{},
+			Mappings:      []TCPMapping{},
 		},
 		Logging: LoggingConfig{
 			Dir:              "logs",
@@ -149,6 +163,39 @@ func sanitize(cfg *Config) {
 	}
 	cfg.HTTPAPI.CORSAllowedOrigins = cleanStringSlice(cfg.HTTPAPI.CORSAllowedOrigins)
 
+	if cfg.HTTPAPI.Profiles == nil {
+		cfg.HTTPAPI.Profiles = DefaultProfiles()
+	} else {
+		seenAlias := make(map[string]struct{}, len(cfg.HTTPAPI.Profiles))
+		cleaned := make([]PrinterProfile, 0, len(cfg.HTTPAPI.Profiles))
+		for _, p := range cfg.HTTPAPI.Profiles {
+			alias := strings.ToLower(strings.TrimSpace(p.Alias))
+			if alias == "" {
+				continue
+			}
+			if _, dup := seenAlias[alias]; dup {
+				continue
+			}
+			seenAlias[alias] = struct{}{}
+			tt := strings.ToLower(strings.TrimSpace(p.TargetType))
+			if tt == "" {
+				tt = "spooler"
+			}
+			proto := strings.ToUpper(strings.TrimSpace(p.Protocol))
+			if proto == "" {
+				proto = "RAW"
+			}
+			cleaned = append(cleaned, PrinterProfile{
+				Alias:      alias,
+				TargetType: tt,
+				Target:     strings.TrimSpace(p.Target),
+				Protocol:   proto,
+				BaudRate:   p.BaudRate,
+			})
+		}
+		cfg.HTTPAPI.Profiles = cleaned
+	}
+
 	cfg.TCPBridge.Bind = strings.TrimSpace(cfg.TCPBridge.Bind)
 	if cfg.TCPBridge.Bind == "" {
 		cfg.TCPBridge.Bind = "0.0.0.0"
@@ -191,10 +238,18 @@ func cleanStringSlice(items []string) []string {
 	return out
 }
 
-// Validate checks port ranges, duplicate TCP mapping ports, and IP/CIDR syntax.
+// Validate checks port ranges, duplicate TCP mapping ports, profiles, and optional IP/CIDR syntax.
 func Validate(cfg Config) error {
 	if cfg.HTTPAPI.Port < 1 || cfg.HTTPAPI.Port > 65535 {
 		return fmt.Errorf("port HTTP API tidak valid: %d", cfg.HTTPAPI.Port)
+	}
+
+	for _, p := range cfg.HTTPAPI.Profiles {
+		switch p.TargetType {
+		case "spooler", "serial", "tcp":
+		default:
+			return fmt.Errorf("target_type tidak valid untuk alias %q: %s", p.Alias, p.TargetType)
+		}
 	}
 
 	usedPorts := make(map[int]struct{})
@@ -236,6 +291,21 @@ func (m *Manager) Get() Config {
 	return cloneConfig(m.cfg)
 }
 
+// ResolveProfile looks up a configured PrinterProfile by alias (case-insensitive).
+// Only returns ok=true if the profile exists AND has a non-empty Target.
+func (c Config) ResolveProfile(alias string) (PrinterProfile, bool) {
+	key := strings.ToLower(strings.TrimSpace(alias))
+	if key == "" {
+		key = "default"
+	}
+	for _, p := range c.HTTPAPI.Profiles {
+		if strings.ToLower(strings.TrimSpace(p.Alias)) == key && strings.TrimSpace(p.Target) != "" {
+			return p, true
+		}
+	}
+	return PrinterProfile{}, false
+}
+
 // SaveLocal validates and writes the updated configuration to config.local.json.
 func (m *Manager) SaveLocal(next Config) error {
 	sanitize(&next)
@@ -255,7 +325,6 @@ func (m *Manager) SaveLocal(next Config) error {
 	}
 	if err := os.Rename(tmpPath, m.localPath); err != nil {
 		_ = os.Remove(tmpPath)
-		// Fallback direct write (for Windows when destination exists or locked briefly)
 		if werr := os.WriteFile(m.localPath, data, 0o644); werr != nil {
 			return fmt.Errorf("gagal menyimpan %s: %w", m.localPath, werr)
 		}
@@ -275,14 +344,18 @@ func (m *Manager) LocalPath() string {
 func cloneConfig(c Config) Config {
 	out := c
 	out.HTTPAPI.CORSAllowedOrigins = append([]string(nil), c.HTTPAPI.CORSAllowedOrigins...)
+	out.HTTPAPI.Profiles = append([]PrinterProfile(nil), c.HTTPAPI.Profiles...)
 	out.TCPBridge.AllowedIPs = append([]string(nil), c.TCPBridge.AllowedIPs...)
 	out.TCPBridge.Mappings = append([]TCPMapping(nil), c.TCPBridge.Mappings...)
 	return out
 }
 
-// IsIPAllowed checks whether remoteAddr (IP or host:port) matches the whitelist.
-// An empty whitelist allows loopback only as a safe fallback.
+// IsIPAllowed checks whether remoteAddr (IP or host:port) matches the optional IP whitelist.
+// When allowed is empty (default), access control is delegated to the OS Firewall / LAN and all IPs are allowed.
 func IsIPAllowed(remoteAddr string, allowed []string) bool {
+	if len(allowed) == 0 {
+		return true
+	}
 	host := remoteAddr
 	if h, _, err := net.SplitHostPort(remoteAddr); err == nil {
 		host = h
@@ -317,16 +390,18 @@ func IsIPAllowed(remoteAddr string, allowed []string) bool {
 }
 
 // MatchCORSOrigin checks whether an HTTP Origin header is permitted.
-// Always allows local loopback dashboard origins and matches exact origins,
-// wildcard "*", or scheme+wildcard-subdomain patterns (e.g. https://*.example.com).
+// When allowed is empty (default), all origins are permitted for print endpoints (zero-config mode).
+// Local dashboard origins on apiPort are always permitted.
 func MatchCORSOrigin(origin string, allowed []string, apiPort int) (string, bool) {
 	o := strings.TrimSpace(origin)
 	if o == "" {
 		return "", false
 	}
+	if len(allowed) == 0 {
+		return o, true
+	}
 	lowerO := strings.ToLower(strings.TrimRight(o, "/"))
 
-	// Always permit local dashboard origins on the configured port.
 	local1 := fmt.Sprintf("http://127.0.0.1:%d", apiPort)
 	local2 := fmt.Sprintf("http://localhost:%d", apiPort)
 	if lowerO == local1 || lowerO == local2 {
@@ -344,7 +419,6 @@ func MatchCORSOrigin(origin string, allowed []string, apiPort int) (string, bool
 		if r == lowerO {
 			return o, true
 		}
-		// Support wildcard subdomain pattern such as https://*.domain.com
 		if strings.Contains(r, "://*.") {
 			parts := strings.SplitN(r, "://*.", 2)
 			schemePrefix := parts[0] + "://"

@@ -127,6 +127,7 @@ func (w *windowsSpooler) ListPrinters() ([]PrinterInfo, error) {
 			Status:    statusStr,
 			Online:    online,
 			IsDefault: strings.EqualFold(name, defaultName),
+			IsVirtual: DetectVirtualPrinter(name, port, driver),
 		})
 	}
 	return out, nil

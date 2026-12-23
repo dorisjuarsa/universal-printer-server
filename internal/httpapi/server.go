@@ -16,9 +16,8 @@ import (
 	"github.com/dorisjuarsa/universal-printer-server/internal/spooler"
 	"github.com/dorisjuarsa/universal-printer-server/internal/tcpbridge"
 	"github.com/dorisjuarsa/universal-printer-server/internal/transport"
+	"github.com/dorisjuarsa/universal-printer-server/internal/updater"
 )
-
-const AppVersion = "1.0.0"
 
 // Server exposes the Local HTTP JSON Print API (Cloudflare CORS + PNA ready)
 // and serves the Embedded Web UI.
@@ -27,6 +26,7 @@ type Server struct {
 	router    *transport.Router
 	bridge    *tcpbridge.Bridge
 	auditLog  *audit.Logger
+	checker   *updater.Checker
 	uiFS      fs.FS
 	startedAt time.Time
 	onRestart func()
@@ -38,14 +38,19 @@ func New(
 	router *transport.Router,
 	bridge *tcpbridge.Bridge,
 	auditLog *audit.Logger,
+	checker *updater.Checker,
 	uiFS fs.FS,
 	onRestart func(),
 ) *Server {
+	if checker == nil {
+		checker = updater.New(updater.CurrentVersion, "")
+	}
 	return &Server{
 		cfgMgr:    cfgMgr,
 		router:    router,
 		bridge:    bridge,
 		auditLog:  auditLog,
+		checker:   checker,
 		uiFS:      uiFS,
 		startedAt: time.Now(),
 		onRestart: onRestart,
@@ -57,6 +62,8 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("/api/health", s.handleHealth)
+	mux.HandleFunc("/api/version", s.handleVersion)
+	mux.HandleFunc("/api/version/check", s.handleVersionCheck)
 	mux.HandleFunc("/api/printers", s.handlePrinters)
 	mux.HandleFunc("/api/print/raw", s.handlePrintRaw)
 	mux.HandleFunc("/api/print/test", s.handlePrintTest)
@@ -87,7 +94,7 @@ func (s *Server) corsAndAuthMiddleware(next http.Handler) http.Handler {
 		}
 
 		cfg := s.cfgMgr.Get()
-		origin := r.Header.Get("Origin")
+		origin := strings.TrimSpace(r.Header.Get("Origin"))
 
 		// Always emit Vary & Private Network Access header so HTTPS Cloudflare sites
 		// can reach http://127.0.0.1:9191 without Chrome/Edge PNA blocking.
@@ -118,8 +125,20 @@ func (s *Server) corsAndAuthMiddleware(next http.Handler) http.Handler {
 			return
 		}
 
-		// Optional API Key check (skip for /api/health and same-origin local dashboard UI)
-		if cfg.HTTPAPI.APIKey != "" && r.URL.Path != "/api/health" && !isSameOriginDashboard(r, cfg.HTTPAPI.Port) {
+		// Protect config mutations & log clearing so external websites cannot modify local server settings.
+		if isLocalOnlyAdminMutation(r) && !isLocalOrigin(origin, cfg.HTTPAPI.Port) {
+			writeJSON(w, http.StatusForbidden, map[string]any{
+				"ok":    false,
+				"error": "Perubahan konfigurasi hanya diizinkan dari Dashboard lokal (127.0.0.1)",
+			})
+			return
+		}
+
+		// Optional API Key check (skip for /api/health, /api/version, and same-origin local dashboard UI)
+		if cfg.HTTPAPI.APIKey != "" &&
+			r.URL.Path != "/api/health" &&
+			r.URL.Path != "/api/version" &&
+			!isSameOriginDashboard(r, cfg.HTTPAPI.Port) {
 			provided := strings.TrimSpace(r.Header.Get("X-API-Key"))
 			if provided != cfg.HTTPAPI.APIKey {
 				writeJSON(w, http.StatusUnauthorized, map[string]any{
@@ -134,8 +153,28 @@ func (s *Server) corsAndAuthMiddleware(next http.Handler) http.Handler {
 	})
 }
 
+func isLocalOnlyAdminMutation(r *http.Request) bool {
+	if r.URL.Path == "/api/config" && (r.Method == http.MethodPut || r.Method == http.MethodPost) {
+		return true
+	}
+	if r.URL.Path == "/api/logs" && r.Method == http.MethodDelete {
+		return true
+	}
+	return false
+}
+
+func isLocalOrigin(origin string, apiPort int) bool {
+	if origin == "" {
+		// Direct same-origin or local CLI request without cross-origin browser header
+		return true
+	}
+	lo := strings.ToLower(strings.TrimRight(origin, "/"))
+	local1 := fmt.Sprintf("http://127.0.0.1:%d", apiPort)
+	local2 := fmt.Sprintf("http://localhost:%d", apiPort)
+	return lo == local1 || lo == local2
+}
+
 func isSameOriginDashboard(r *http.Request, apiPort int) bool {
-	// If request comes from a cross-origin web app, Origin header will be non-local.
 	origin := strings.TrimSpace(r.Header.Get("Origin"))
 	local1 := fmt.Sprintf("http://127.0.0.1:%d", apiPort)
 	local2 := fmt.Sprintf("http://localhost:%d", apiPort)
@@ -158,7 +197,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		"ok":               true,
 		"status":           "online",
 		"app":              "Universal Printer Server",
-		"version":          AppVersion,
+		"version":          updater.CurrentVersion,
 		"os":               runtime.GOOS,
 		"arch":             runtime.GOARCH,
 		"uptime_seconds":   int64(time.Since(s.startedAt).Seconds()),
@@ -170,6 +209,29 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 			"print_ok":    okCount,
 			"print_error": errCount,
 		},
+	})
+}
+
+func (s *Server) handleVersion(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		methodNotAllowed(w)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":      true,
+		"version": s.checker.Status(),
+	})
+}
+
+func (s *Server) handleVersionCheck(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w)
+		return
+	}
+	st := s.checker.CheckNow()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":      true,
+		"version": st,
 	})
 }
 
@@ -195,13 +257,57 @@ func (s *Server) handlePrinters(w http.ResponseWriter, r *http.Request) {
 		serialPorts = []transport.SerialPortInfo{}
 	}
 
+	cfg := s.cfgMgr.Get()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":           true,
 		"printers":     printers,
 		"serial_ports": serialPorts,
 		"tcp_mappings": s.bridge.Statuses(),
+		"profiles":     cfg.HTTPAPI.Profiles,
 		"warnings":     warnings,
 	})
+}
+
+func resolveProfileTarget(cfg config.Config, targetType, target, protocol string, baudRate int) (resolvedType, resolvedTarget, resolvedProto string, resolvedBaud int, aliasNote string, err error) {
+	tt := strings.ToLower(strings.TrimSpace(targetType))
+	t := strings.TrimSpace(target)
+	p := strings.TrimSpace(protocol)
+	b := baudRate
+
+	if t == "" {
+		prof, ok := cfg.ResolveProfile("default")
+		if !ok {
+			return tt, "", p, b, "", fmt.Errorf("target printer kosong dan profil API 'default' belum diatur di Tab Pengaturan API")
+		}
+		if p == "" {
+			p = prof.Protocol
+		}
+		if b <= 0 {
+			b = prof.BaudRate
+		}
+		return prof.TargetType, prof.Target, p, b, fmt.Sprintf("Profil 'default' -> %s", prof.Target), nil
+	}
+
+	// Resolve logical alias (e.g. "label", "struk", "dokumen", "default") when target_type is empty, "profile", or "spooler"
+	if tt == "" || tt == "profile" || tt == "spooler" {
+		if prof, ok := cfg.ResolveProfile(t); ok {
+			if p == "" {
+				p = prof.Protocol
+			}
+			if b <= 0 {
+				b = prof.BaudRate
+			}
+			return prof.TargetType, prof.Target, p, b, fmt.Sprintf("Profil '%s' -> %s", prof.Alias, prof.Target), nil
+		}
+		if tt == "profile" {
+			return tt, t, p, b, "", fmt.Errorf("profil API %q belum diarahkan ke printer fisik di Tab Pengaturan API", t)
+		}
+	}
+
+	if tt == "" {
+		tt = "spooler"
+	}
+	return tt, t, p, b, "", nil
 }
 
 func (s *Server) handlePrintRaw(w http.ResponseWriter, r *http.Request) {
@@ -222,6 +328,17 @@ func (s *Server) handlePrintRaw(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	cfg := s.cfgMgr.Get()
+	rt, rTarget, rProto, rBaud, aliasNote, resolveErr := resolveProfileTarget(cfg, req.TargetType, req.Target, req.Protocol, req.BaudRate)
+	if resolveErr != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": resolveErr.Error()})
+		return
+	}
+	req.TargetType = rt
+	req.Target = rTarget
+	req.Protocol = rProto
+	req.BaudRate = rBaud
+
 	res, sendErr := s.router.Send(req)
 
 	source := fmt.Sprintf("HTTP API (%s)", r.RemoteAddr)
@@ -237,12 +354,10 @@ func (s *Server) handlePrintRaw(w http.ResponseWriter, r *http.Request) {
 		Copies:     res.Copies,
 		DurationMs: res.DurationMs,
 		Status:     "OK",
+		Message:    aliasNote,
 	}
 	if entry.TargetType == "" {
 		entry.TargetType = req.TargetType
-		if entry.TargetType == "" {
-			entry.TargetType = "spooler"
-		}
 	}
 	if entry.Target == "" {
 		entry.Target = req.Target
@@ -290,9 +405,20 @@ func (s *Server) handlePrintTest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	proto, payload := transport.BuildTestPayload(req.TestType, req.Target)
-	res, err := s.router.SendRaw(req.TargetType, req.Target, proto, "UniversalPrinterServer Test Print", payload, 1, req.BaudRate)
+	cfg := s.cfgMgr.Get()
+	rt, rTarget, rProto, rBaud, aliasNote, resolveErr := resolveProfileTarget(cfg, req.TargetType, req.Target, req.TestType, req.BaudRate)
+	if resolveErr != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": resolveErr.Error()})
+		return
+	}
 
+	proto, payload := transport.BuildTestPayload(rProto, rTarget)
+	res, err := s.router.SendRaw(rt, rTarget, proto, "UniversalPrinterServer Test Print", payload, 1, rBaud)
+
+	msg := fmt.Sprintf("Test print %s", proto)
+	if aliasNote != "" {
+		msg = msg + " (" + aliasNote + ")"
+	}
 	entry := audit.Entry{
 		Source:     "Test Print",
 		TargetType: res.TargetType,
@@ -302,13 +428,13 @@ func (s *Server) handlePrintTest(w http.ResponseWriter, r *http.Request) {
 		Copies:     1,
 		DurationMs: res.DurationMs,
 		Status:     "OK",
-		Message:    fmt.Sprintf("Test print %s", proto),
+		Message:    msg,
 	}
 	if entry.TargetType == "" {
-		entry.TargetType = req.TargetType
+		entry.TargetType = rt
 	}
 	if entry.Target == "" {
-		entry.Target = req.Target
+		entry.Target = rTarget
 	}
 	if err != nil {
 		entry.Status = "ERROR"

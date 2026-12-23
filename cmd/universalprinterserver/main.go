@@ -19,6 +19,7 @@ import (
 	"github.com/dorisjuarsa/universal-printer-server/internal/tcpbridge"
 	"github.com/dorisjuarsa/universal-printer-server/internal/transport"
 	"github.com/dorisjuarsa/universal-printer-server/internal/tray"
+	"github.com/dorisjuarsa/universal-printer-server/internal/updater"
 	"github.com/dorisjuarsa/universal-printer-server/internal/webui"
 )
 
@@ -69,7 +70,10 @@ func main() {
 		}
 	})
 
-	apiSrv := httpapi.New(cfgMgr, router, bridge, auditLog, webui.FS(), func() {
+	checker := updater.New(updater.CurrentVersion, updater.DefaultManifestURL)
+	checker.CheckAsync()
+
+	apiSrv := httpapi.New(cfgMgr, router, bridge, auditLog, checker, webui.FS(), func() {
 		if trayCtrl != nil {
 			trayCtrl.SetStatus(formatTrayStatus())
 		}

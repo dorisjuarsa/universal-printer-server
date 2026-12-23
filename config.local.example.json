@@ -3,19 +3,40 @@
     "bind": "127.0.0.1",
     "port": 9191,
     "api_key": "",
-    "cors_allowed_origins": [
-      "https://lis.contoh-rs.id",
-      "https://simrs.contoh-rs.id"
+    "cors_allowed_origins": [],
+    "profiles": [
+      {
+        "alias": "default",
+        "target_type": "spooler",
+        "target": "EPSON LX-310 ESC/P",
+        "protocol": "RAW"
+      },
+      {
+        "alias": "label",
+        "target_type": "spooler",
+        "target": "ZDesigner ZD220-203dpi ZPL",
+        "protocol": "ZPL"
+      },
+      {
+        "alias": "struk",
+        "target_type": "serial",
+        "target": "COM4",
+        "protocol": "ESCPOS",
+        "baud_rate": 9600
+      },
+      {
+        "alias": "dokumen",
+        "target_type": "tcp",
+        "target": "192.168.1.12:9101",
+        "protocol": "RAW"
+      }
     ]
   },
   "tcp_bridge": {
     "enabled": true,
     "bind": "0.0.0.0",
     "idle_timeout_ms": 2000,
-    "allowed_ips": [
-      "127.0.0.1",
-      "192.168.1.0/24"
-    ],
+    "allowed_ips": [],
     "mappings": [
       {
         "port": 9100,

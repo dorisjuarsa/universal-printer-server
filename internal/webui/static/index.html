@@ -20,7 +20,9 @@
         <div>
           <div class="brand-title">
             Universal Printer Server
-            <span id="badge-version" class="pill pill-neutral">v1.0.0</span>
+            <button id="btn-version-pill" type="button" class="pill pill-btn pill-neutral" title="Klik untuk melihat detail versi & cek pembaruan">
+              v1.0.1 • Memindai...
+            </button>
             <span id="badge-os" class="pill pill-blue">...</span>
           </div>
           <p class="brand-sub">RAW TCP 9100+ Print Server (Tanpa SMB 445) &amp; Local HTTP JSON Print API (Cloudflare HTTPS Ready)</p>
@@ -49,7 +51,7 @@
         <div id="stat-tcp-ports" class="stat-meta">Belum ada port aktif</div>
       </article>
       <article class="stat-card">
-        <div class="stat-label">Printer &amp; COM Terdeteksi</div>
+        <div class="stat-label">Printer Fisik &amp; COM</div>
         <div id="stat-printers-count" class="stat-value">0 Printer</div>
         <div id="stat-serial-count" class="stat-meta">0 Serial / Bluetooth COM</div>
       </article>
@@ -62,7 +64,7 @@
 
     <nav class="tabs" role="tablist" aria-label="Menu utama">
       <button class="tab active" role="tab" aria-selected="true" data-tab="printers">Printer &amp; TCP 9100+</button>
-      <button class="tab" role="tab" aria-selected="false" data-tab="security">Akses LAN &amp; Web LIS (CORS)</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="api">Pengaturan API</button>
       <button class="tab" role="tab" aria-selected="false" data-tab="tester">Tes API &amp; Integrasi LIS</button>
       <button class="tab" role="tab" aria-selected="false" data-tab="logs">Audit Log Cetak</button>
     </nav>
@@ -73,18 +75,14 @@
         <div class="card-header">
           <div>
             <h2>Printer Lokal Terdeteksi (OS Spooler)</h2>
-            <p class="muted">Mendukung USB, Dot-Matrix, Laser, Inkjet, ZPL/Emulasi ZPL, TSPL, ESC/POS, dan Bluetooth Driver.</p>
+            <p class="muted">Menampilkan printer fisik (USB, LAN, Dot-Matrix, Laser, Inkjet, ZPL, Thermal, Bluetooth). <span id="virtual-hidden-note"></span></p>
           </div>
-          <div class="inline-controls">
-            <label for="quick-test-type" class="sr-only">Jenis Test Print</label>
-            <select id="quick-test-type" class="input input-sm">
-              <option value="RAW">Test RAW Teks (Dot-Matrix / Umum)</option>
-              <option value="ZPL">Test Label ZPL (Zebra / Emulasi)</option>
-              <option value="ESCPOS">Test Struk ESC/POS (Thermal)</option>
-            </select>
-          </div>
+          <label class="checkbox-label">
+            <input id="chk-show-virtual" type="checkbox" />
+            <span>Tampilkan printer virtual</span>
+          </label>
         </div>
-        <div class="table-wrap">
+        <div class="table-wrap table-overflow-visible">
           <table class="data-table">
             <thead>
               <tr>
@@ -105,10 +103,10 @@
         <div class="card-header">
           <div>
             <h2>Port Serial / Bluetooth COM</h2>
-            <p class="muted">Untuk printer thermal Bluetooth/Serial langsung tanpa driver spooler (`target_type: "serial"`).</p>
+            <p class="muted">Untuk printer thermal Bluetooth/Serial langsung tanpa driver spooler (<code>target_type: "serial"</code>).</p>
           </div>
         </div>
-        <div class="table-wrap">
+        <div class="table-wrap table-overflow-visible">
           <table class="data-table">
             <thead>
               <tr>
@@ -128,7 +126,7 @@
         <div class="card-header">
           <div>
             <h2>Mapping Port RAW TCP 9100+ (Sharing Antar-PC Tanpa SMB 445)</h2>
-            <p class="muted">PC lain di jaringan LAN cukup menambahkan <strong>Standard TCP/IP Port (Raw 9100+)</strong> ke IP PC ini.</p>
+            <p class="muted">Setiap printer yang dibagikan memakai port TCP berbeda (<code>9100</code>, <code>9101</code>, ...). Filter akses LAN ditangani oleh Windows Firewall OS.</p>
           </div>
           <button id="btn-add-mapping" type="button" class="btn btn-secondary">+ Tambah Port</button>
         </div>
@@ -153,15 +151,15 @@
             <thead>
               <tr>
                 <th style="width: 110px;">Port TCP</th>
-                <th>Printer Tujuan (OS / serial:COMx)</th>
+                <th>Printer Tujuan</th>
                 <th>Label / Ruangan</th>
-                <th style="width: 90px;">Aktif</th>
-                <th style="width: 140px;">Status Live</th>
-                <th style="width: 90px;">Hapus</th>
+                <th style="width: 80px;">Aktif</th>
+                <th style="width: 130px;">Status Live</th>
+                <th style="width: 85px;">Hapus</th>
               </tr>
             </thead>
             <tbody id="tbody-mappings">
-              <tr><td colspan="6" class="empty">Belum ada mapping port TCP. Klik "+ Tambah Port" atau pilih dari tabel printer di atas.</td></tr>
+              <tr><td colspan="6" class="empty">Belum ada mapping port TCP. Klik "+ Tambah Port" atau "+ Map TCP" pada daftar printer di atas.</td></tr>
             </tbody>
           </table>
         </div>
@@ -173,63 +171,38 @@
       </div>
     </section>
 
-    <!-- TAB 2: SECURITY (LAN IP & CORS TABLES) -->
-    <section id="panel-security" class="tab-panel" role="tabpanel">
-      <div class="two-col">
-        <div class="card">
-          <div class="card-header">
-            <div>
-              <h2>Whitelist IP LAN (TCP 9100+)</h2>
-              <p class="muted">Hanya IP atau subnet CIDR berikut yang boleh mencetak lewat port TCP 9100+.</p>
-            </div>
+    <!-- TAB 2: PENGATURAN API -->
+    <section id="panel-api" class="tab-panel" role="tabpanel">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2>Profil / Alias Target Printer API (Untuk Web LIS)</h2>
+            <p class="muted">Petakan alias standar (<code>default</code>, <code>label</code>, <code>struk</code>, <code>dokumen</code>) ke printer fisik di PC ini. Kode Web LIS di semua PC cukup mengirim <code>"target": "label"</code> tanpa peduli perbedaan nama printer Windows.</p>
           </div>
-          <div class="single-col-add">
-            <input id="input-new-ip" type="text" class="input" placeholder="Contoh: 192.168.1.0/24 atau 192.168.1.25" />
-            <button id="btn-add-ip" type="button" class="btn btn-secondary">+ Tambah</button>
-          </div>
-          <div class="table-wrap">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>IP / Subnet CIDR Diizinkan</th>
-                  <th style="width: 90px;">Aksi</th>
-                </tr>
-              </thead>
-              <tbody id="tbody-ips"></tbody>
-            </table>
-          </div>
+          <button id="btn-add-profile" type="button" class="btn btn-secondary">+ Tambah Alias</button>
         </div>
 
-        <div class="card">
-          <div class="card-header">
-            <div>
-              <h2>Whitelist Origin CORS Web LIS</h2>
-              <p class="muted">Domain HTTPS Cloudflare / Web LIS yang diizinkan memanggil <code>http://127.0.0.1:9191</code>.</p>
-            </div>
-          </div>
-          <div class="single-col-add">
-            <input id="input-new-origin" type="text" class="input" placeholder="Contoh: https://lis.domain.com atau https://*.domain.com" />
-            <button id="btn-add-origin" type="button" class="btn btn-secondary">+ Tambah</button>
-          </div>
-          <div class="table-wrap">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>Origin Web LIS Diizinkan</th>
-                  <th style="width: 90px;">Aksi</th>
-                </tr>
-              </thead>
-              <tbody id="tbody-origins"></tbody>
-            </table>
-          </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th style="width: 140px;">Alias API</th>
+                <th style="width: 170px;">Jalur Output</th>
+                <th>Target Printer / COM / IP:Port</th>
+                <th style="width: 130px;">Protokol Default</th>
+                <th style="width: 150px;">Aksi</th>
+              </tr>
+            </thead>
+            <tbody id="tbody-profiles"></tbody>
+          </table>
         </div>
       </div>
 
       <div class="card">
         <div class="card-header">
           <div>
-            <h2>Pengaturan HTTP JSON API</h2>
-            <p class="muted">Secara default bind hanya ke <code>127.0.0.1</code> agar aman diakses browser lokal dari HTTPS Cloudflare tanpa Mixed Content.</p>
+            <h2>Konfigurasi HTTP JSON API</h2>
+            <p class="muted">Default bind <code>127.0.0.1:9191</code> — aman diakses dari Web LIS di balik Cloudflare HTTPS tanpa Mixed Content.</p>
           </div>
         </div>
         <div class="form-grid-3">
@@ -249,9 +222,34 @@
             <input id="cfg-http-apikey" type="text" class="input" placeholder="Kosongkan jika tidak perlu API Key" />
           </div>
         </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2>Batasi Origin CORS Web LIS (Opsional)</h2>
+            <p class="muted"><strong>Kosong = izinkan semua domain Web LIS untuk mencetak</strong> (paling praktis &amp; tanpa ribet). Perubahan konfigurasi server tetap otomatis dikunci hanya dari Dashboard lokal.</p>
+          </div>
+          <span id="cors-mode-badge" class="pill pill-green">Mode Bebas (Semua Origin Cetak)</span>
+        </div>
+        <div class="single-col-add">
+          <input id="input-new-origin" type="text" class="input" placeholder="Opsional — contoh: https://lis.domain.com atau https://*.domain.com" />
+          <button id="btn-add-origin" type="button" class="btn btn-secondary">+ Tambah</button>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Origin Web LIS Diizinkan (Kosong = Semua Diizinkan)</th>
+                <th style="width: 90px;">Aksi</th>
+              </tr>
+            </thead>
+            <tbody id="tbody-origins"></tbody>
+          </table>
+        </div>
         <div class="card-footer">
           <span class="muted">Header <code>Access-Control-Allow-Private-Network: true</code> otomatis aktif di semua respons API.</span>
-          <button id="btn-save-security" type="button" class="btn btn-primary">Simpan Pengaturan Akses</button>
+          <button id="btn-save-api" type="button" class="btn btn-primary">Simpan Pengaturan API</button>
         </div>
       </div>
     </section>
@@ -262,7 +260,7 @@
         <div class="card-header">
           <div>
             <h2>Uji Kirim Cetak (<code>POST /api/print/raw</code>)</h2>
-            <p class="muted">Kirim payload ZPL, TSPL, ESC/POS, ESC/P, atau RAW langsung ke Spooler, Serial/Bluetooth COM, maupun LAN TCP Relay.</p>
+            <p class="muted">Kirim payload ZPL, TSPL, ESC/POS, ESC/P, atau RAW lewat Alias Profil API, OS Spooler, Serial/Bluetooth COM, maupun LAN TCP Relay.</p>
           </div>
           <div class="inline-controls">
             <button type="button" class="btn btn-ghost btn-sm" data-preset="zpl">Preset ZPL</button>
@@ -277,14 +275,15 @@
             <div class="field">
               <label for="api-target-type">Jalur Output</label>
               <select id="api-target-type" class="input">
-                <option value="spooler">OS Spooler RAW (USB / Driver)</option>
+                <option value="profile">Profil / Alias API (default, label, struk)</option>
+                <option value="spooler">OS Spooler RAW (Nama Printer Langsung)</option>
                 <option value="serial">Serial / Bluetooth COM</option>
                 <option value="tcp">LAN TCP Relay (IP:9100)</option>
               </select>
             </div>
             <div class="field">
-              <label for="api-target">Target Printer / COM / IP:Port</label>
-              <input id="api-target" list="datalist-targets" type="text" class="input" placeholder="Pilih printer atau ketik target" required />
+              <label for="api-target">Target Alias / Printer / COM / IP:Port</label>
+              <input id="api-target" list="datalist-targets" type="text" class="input" placeholder="Kosong = profil default" />
               <datalist id="datalist-targets"></datalist>
             </div>
             <div class="field">
@@ -377,7 +376,21 @@
     </section>
   </main>
 
-  <datalist id="datalist-printers"></datalist>
+  <!-- MODAL: VERSION SCANNER -->
+  <dialog id="modal-version" class="modal">
+    <div class="modal-head">
+      <h3>Pemindai Versi &amp; Catatan Rilis</h3>
+      <button id="btn-close-version" type="button" class="btn btn-ghost btn-sm">Tutup</button>
+    </div>
+    <div id="version-modal-body" class="modal-body">
+      <p class="muted">Memuat informasi versi...</p>
+    </div>
+    <div class="modal-foot">
+      <button id="btn-rescan-version" type="button" class="btn btn-secondary">Pindai Ulang Sekarang</button>
+      <a id="link-download-release" href="https://github.com/dorisjuarsa/universal-printer-server/releases" target="_blank" rel="noopener noreferrer" class="btn btn-primary">Buka Halaman Rilis GitHub</a>
+    </div>
+  </dialog>
+
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
   <script src="app.js"></script>

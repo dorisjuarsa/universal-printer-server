@@ -3,26 +3,30 @@
 Aplikasi portabel ringan (`UniversalPrinterServer.exe`, **Go + Embedded Web UI + System Tray**, tanpa .NET & tanpa Java) untuk menangani seluruh kebutuhan cetak kantor dan Web LIS/SIMRS:
 
 1. **Sharing Printer Antar-PC Kantor Tanpa SMB 445 (RAW TCP `9100+`):**
-   - Membuka port RAW TCP `9100`, `9101`, `9102`, ... khusus jaringan LAN (dengan Whitelist IP/CIDR) untuk printer USB **Dot-Matrix** (Epson LX-310, dll.), **Laser**, dan **Inkjet**.
-   - Bebas error Windows File & Printer Sharing (`0x0000011b` / `0x00000709`), dilengkapi antrean mutex per printer agar cetak bersamaan tidak tumpang tindih.
+   - Membuka port RAW TCP `9100`, `9101`, `9102`, ... (1 printer fisik = 1 port TCP) untuk printer USB **Dot-Matrix** (Epson LX-310, dll.), **Laser**, dan **Inkjet**.
+   - Bebas error Windows File & Printer Sharing (`0x0000011b` / `0x00000709`), dilengkapi antrean mutex per printer agar cetak bersamaan tidak tumpang tindih. Pembatasan akses LAN ditangani langsung oleh Windows Firewall OS.
 2. **Local HTTP JSON Print API (`http://127.0.0.1:9191`) — Pengganti QZ Tray untuk Web LIS di Balik Cloudflare (`HTTPS`):**
-   - Mendukung header **CORS** & **Private Network Access (`Access-Control-Allow-Private-Network: true`)** + preflight `OPTIONS 204` sehingga situs `https://lis.domain.com` di Chrome/Edge dapat mencetak *silent* (< 0.5 detik, tanpa dialog print browser & tanpa Mixed Content error).
+   - Mendukung header **CORS** (default zero-config: bebas cetak dari semua domain Web LIS, dengan proteksi ubah konfigurasi khusus dashboard lokal) & **Private Network Access (`Access-Control-Allow-Private-Network: true`)** + preflight `OPTIONS 204`.
+   - **Profil / Alias Printer API (`default`, `label`, `struk`, `dokumen`):** Kode Web LIS di semua PC cukup mengirim `"target": "label"` (atau kosong untuk `default`), dan aplikasi lokal otomatis mengarahkan ke printer fisik yang terpasang di masing-masing PC!
    - Mendukung semua protokol (**ZPL / Emulasi ZPL, TSPL / EPL, ESC/POS, ESC/P, PCL, RAW**) ke 3 jalur output:
      - `spooler`: OS Spooler RAW (`winspool.drv` di Windows, CUPS `lp -o raw` di Linux)
      - `serial`: Port Bluetooth / USB-Serial COM (`COM4`, dll.)
      - `tcp`: **LAN Relay** (browser tetap panggil `http://127.0.0.1:9191`, aplikasi meneruskan via TCP `9100` ke PC/printer lain di LAN!)
+3. **Dashboard Ramah Lapangan:**
+   - Printer virtual bawaan (`OneNote`, `Microsoft Print to PDF`, `XPS`, `Fax`, dll.) disembunyikan secara default agar hanya menampilkan printer fisik (tersedia toggle opsional).
+   - **Version Scanner** di header atas (cek pembaruan non-blocking timeout 3 detik ke `version.json` GitHub).
 
 ---
 
 ## Cara Penggunaan (Windows)
 
-1. Ekstrak paket `UniversalPrinterServer-v1.0.0-windows-amd64.zip` ke folder aplikasi (misalnya `C:\Program Files\UniversalPrinterServer\`).
-2. Jalankan `UniversalPrinterServer.exe` — aplikasi langsung berjalan senyap di **System Tray** (pojok kanan bawah dekat jam, tanpa jendela CMD hitam).
+1. Ekstrak paket `UniversalPrinterServer-v1.0.1-windows-amd64.zip` ke folder aplikasi (misalnya `C:\UniversalPrinterServer\`).
+2. Jalankan `UniversalPrinterServer.exe` — aplikasi berjalan senyap di **System Tray** (pojok kanan bawah dekat jam, tanpa jendela CMD hitam).
 3. Klik ikon **Universal Printer Server** di System Tray → pilih **`Buka Dashboard (http://127.0.0.1:9191)`** (atau klik ganda ikon tray).
 4. Atur:
-   - **Tab Printer & TCP 9100+:** Pilih printer lokal → klik **`+ Map TCP`** → **`Simpan & Terapkan Mapping`**.
-   - **Tab Akses LAN & Web LIS (CORS):** Tambahkan subnet LAN (mis. `192.168.1.0/24`) dan domain Web LIS Cloudflare (mis. `https://lis.domain.com`) melalui tabel 1 kolom.
-   - Semua pengaturan lokal otomatis tersimpan ke `config.local.json` (terpisah dari `config.json`).
+   - **Tab Printer & TCP 9100+:** Pilih **`Test Print ▾`** (`RAW` / `ZPL` / `ESC/POS`) langsung di baris printer, atau klik **`+ Tambah Port`** / **`+ Map TCP`** untuk membagikan printer ke LAN lewat port `9100+`.
+   - **Tab Pengaturan API:** Petakan alias `default`, `label`, `struk`, `dokumen` ke printer fisik PC ini (dan opsional isi batasan Origin CORS jika diinginkan).
+   - Semua pengaturan lokal otomatis tersimpan ke `config.local.json`.
 
 > **Tips PC Client Windows (Cetak Kantor via TCP 9100+):**
 > Pada *Printer Properties → Ports → Add Port → Standard TCP/IP Port*, masukkan IP PC server dan port `9100` (Protocol: **Raw**). Nonaktifkan **SNMP Status Enabled** dan **Enable Bidirectional Support** agar cetak Dot-Matrix/Laser stabil.
@@ -36,11 +40,12 @@ Default endpoint: `http://127.0.0.1:9191`
 | Method & Path | Fungsi |
 |---|---|
 | `GET /api/health` | Status server, versi, uptime, daftar port TCP aktif, statistik cetak |
-| `GET /api/printers` | Daftar printer OS, COM port Bluetooth/Serial, dan status mapping TCP `9100+` |
-| `POST /api/print/raw` | Kirim payload cetak all-protocol (`text`, `base64`, `hex`) ke `spooler`, `serial`, atau `tcp` |
+| `GET /api/version` / `POST /api/version/check` | Status Version Scanner & cek ulang pembaruan dari GitHub |
+| `GET /api/printers` | Daftar printer OS (dengan flag `is_virtual`), COM port, mapping TCP `9100+`, & profil API |
+| `POST /api/print/raw` | Kirim payload cetak all-protocol (`text`, `base64`, `hex`) lewat alias profil / `spooler` / `serial` / `tcp` |
 | `POST /api/print/test` | Kirim test print aman (`RAW`, `ZPL`, atau `ESCPOS`) |
 | `POST /api/bridge/restart` | Restart listener TCP `9100+` & deteksi ulang daftar printer USB/Bluetooth |
-| `GET/PUT /api/config` | Baca / simpan konfigurasi lokal ke `config.local.json` |
+| `GET/PUT /api/config` | Baca / simpan konfigurasi lokal ke `config.local.json` (`PUT` khusus Dashboard lokal) |
 | `GET/DELETE /api/logs` | Baca / bersihkan tampilan audit log real-time |
 
 ### Contoh Request dari Web LIS (Cloudflare HTTPS)
@@ -50,10 +55,9 @@ const res = await fetch("http://127.0.0.1:9191/api/print/raw", {
   method: "POST",
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify({
-    target_type: "spooler", // "spooler" | "serial" | "tcp"
-    target: "Zebra ZD220 (USB)",
-    protocol: "ZPL",
-    encoding: "text",       // "text" | "base64" | "hex"
+    target: "label",     // Alias dari Tab Pengaturan API (atau nama printer langsung)
+    protocol: "ZPL",     // "ZPL" | "TSPL" | "ESCPOS" | "ESCP" | "RAW"
+    encoding: "text",    // "text" | "base64" | "hex"
     copies: 1,
     data: "^XA^FO40,30^BCN,70,Y,N,N^FDLAB-20260001^FS^XZ"
   })
@@ -64,19 +68,17 @@ const res = await fetch("http://127.0.0.1:9191/api/print/raw", {
 
 ## Build dari Source (Ubuntu / Linux → Windows `.exe`)
 
-Pastikan Go 1.24+ dan `zip` terpasang, lalu jalankan:
-
 ```bash
 chmod +x build.sh
-./build.sh v1.0.0
+./build.sh
 ```
 
 Hasil build tersedia di folder `dist/`:
 - `dist/UniversalPrinterServer.exe` (single binary Windows 64-bit, `CGO_ENABLED=0`, `-H=windowsgui`)
-- `dist/UniversalPrinterServer-v1.0.0-windows-amd64.zip`
+- `dist/UniversalPrinterServer-v1.0.1-windows-amd64.zip`
 
-Menjalankan unit & integration test:
+Menjalankan seluruh unit & integration test:
 
 ```bash
-go test -v ./...
+go test -race -v ./...
 ```
