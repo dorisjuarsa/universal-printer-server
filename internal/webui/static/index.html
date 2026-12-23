@@ -20,8 +20,11 @@
         <div>
           <div class="brand-title">
             Universal Printer Server
-            <button id="btn-version-pill" type="button" class="pill pill-btn pill-neutral" title="Klik untuk melihat detail versi & cek pembaruan">
-              v1.0.1 • Memindai...
+            <button id="btn-ip-pill" type="button" class="pill pill-btn pill-indigo" title="Klik untuk menyalin alamat IP komputer ini">
+              IP LAN: ...
+            </button>
+            <button id="btn-version-pill" type="button" class="pill pill-btn pill-neutral" title="Klik untuk melihat detail versi &amp; cek pembaruan">
+              v1.0.2 • Memindai...
             </button>
             <span id="badge-os" class="pill pill-blue">...</span>
           </div>
@@ -37,6 +40,7 @@
   </header>
 
   <main class="container">
+    <!-- RINGKASAN STATUS -->
     <section class="stats-grid" aria-label="Ringkasan status">
       <article class="stat-card">
         <div class="stat-label">Status Layanan</div>
@@ -46,13 +50,13 @@
         <div id="stat-api-addr" class="stat-meta">http://127.0.0.1:9191</div>
       </article>
       <article class="stat-card">
-        <div class="stat-label">TCP RAW Bridge Aktif</div>
+        <div class="stat-label">Sharing TCP Aktif</div>
         <div id="stat-tcp-count" class="stat-value">0 Port</div>
-        <div id="stat-tcp-ports" class="stat-meta">Belum ada port aktif</div>
+        <div id="stat-tcp-ports" class="stat-meta">Belum ada port TCP aktif</div>
       </article>
       <article class="stat-card">
-        <div class="stat-label">Printer Fisik &amp; COM</div>
-        <div id="stat-printers-count" class="stat-value">0 Printer</div>
+        <div class="stat-label">Printer &amp; COM Terdeteksi</div>
+        <div id="stat-printers-count" class="stat-value">0 Printer Fisik</div>
         <div id="stat-serial-count" class="stat-meta">0 Serial / Bluetooth COM</div>
       </article>
       <article class="stat-card">
@@ -62,293 +66,49 @@
       </article>
     </section>
 
-    <nav class="tabs" role="tablist" aria-label="Menu utama">
-      <button class="tab active" role="tab" aria-selected="true" data-tab="printers">Printer &amp; TCP 9100+</button>
-      <button class="tab" role="tab" aria-selected="false" data-tab="api">Pengaturan API</button>
-      <button class="tab" role="tab" aria-selected="false" data-tab="tester">Tes API &amp; Integrasi LIS</button>
-      <button class="tab" role="tab" aria-selected="false" data-tab="logs">Audit Log Cetak</button>
-    </nav>
-
-    <!-- TAB 1: PRINTERS & TCP 9100+ -->
-    <section id="panel-printers" class="tab-panel active" role="tabpanel">
-      <div class="card">
-        <div class="card-header">
-          <div>
-            <h2>Printer Lokal Terdeteksi (OS Spooler)</h2>
-            <p class="muted">Menampilkan printer fisik (USB, LAN, Dot-Matrix, Laser, Inkjet, ZPL, Thermal, Bluetooth). <span id="virtual-hidden-note"></span></p>
-          </div>
+    <!-- SMART SCREEN: 1 DAFTAR PRINTER TERPADU + ACCORDION -->
+    <section class="card" aria-label="Daftar printer utama">
+      <div class="card-header">
+        <div>
+          <h2>Daftar Printer — Sharing TCP 9100+ &amp; HTTP API Web LIS</h2>
+          <p class="muted">
+            Klik baris printer untuk membuka pengaturan <strong>Sharing Kantor (TCP 9100+)</strong> &amp; <strong>Alias API Web LIS</strong> sekaligus.
+            <span id="virtual-hidden-note"></span>
+          </p>
+        </div>
+        <div class="inline-controls">
           <label class="checkbox-label">
             <input id="chk-show-virtual" type="checkbox" />
             <span>Tampilkan printer virtual</span>
           </label>
-        </div>
-        <div class="table-wrap table-overflow-visible">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>Nama Printer</th>
-                <th>Port OS</th>
-                <th>Status</th>
-                <th class="col-actions">Aksi</th>
-              </tr>
-            </thead>
-            <tbody id="tbody-printers">
-              <tr><td colspan="4" class="empty">Memuat daftar printer...</td></tr>
-            </tbody>
-          </table>
+          <button id="btn-open-relay-modal" type="button" class="btn btn-secondary btn-sm">+ Tambah LAN Relay</button>
         </div>
       </div>
 
-      <div class="card">
-        <div class="card-header">
-          <div>
-            <h2>Port Serial / Bluetooth COM</h2>
-            <p class="muted">Untuk printer thermal Bluetooth/Serial langsung tanpa driver spooler (<code>target_type: "serial"</code>).</p>
-          </div>
-        </div>
-        <div class="table-wrap table-overflow-visible">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>COM / Device</th>
-                <th>Keterangan Hardware</th>
-                <th class="col-actions">Aksi</th>
-              </tr>
-            </thead>
-            <tbody id="tbody-serials">
-              <tr><td colspan="3" class="empty">Tidak ada COM port terdeteksi.</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-header">
-          <div>
-            <h2>Mapping Port RAW TCP 9100+ (Sharing Antar-PC Tanpa SMB 445)</h2>
-            <p class="muted">Setiap printer yang dibagikan memakai port TCP berbeda (<code>9100</code>, <code>9101</code>, ...). Filter akses LAN ditangani oleh Windows Firewall OS.</p>
-          </div>
-          <button id="btn-add-mapping" type="button" class="btn btn-secondary">+ Tambah Port</button>
-        </div>
-
-        <div class="form-row-inline">
-          <label class="checkbox-label">
-            <input id="cfg-tcp-enabled" type="checkbox" checked />
-            <span>Aktifkan TCP RAW Bridge</span>
-          </label>
-          <div class="field-inline">
-            <label for="cfg-tcp-bind">Bind IP</label>
-            <input id="cfg-tcp-bind" type="text" class="input input-sm" value="0.0.0.0" placeholder="0.0.0.0" />
-          </div>
-          <div class="field-inline">
-            <label for="cfg-tcp-idle">Idle Timeout (ms)</label>
-            <input id="cfg-tcp-idle" type="number" class="input input-sm" min="200" max="60000" value="2000" />
-          </div>
-        </div>
-
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th style="width: 110px;">Port TCP</th>
-                <th>Printer Tujuan</th>
-                <th>Label / Ruangan</th>
-                <th style="width: 80px;">Aktif</th>
-                <th style="width: 130px;">Status Live</th>
-                <th style="width: 85px;">Hapus</th>
-              </tr>
-            </thead>
-            <tbody id="tbody-mappings">
-              <tr><td colspan="6" class="empty">Belum ada mapping port TCP. Klik "+ Tambah Port" atau "+ Map TCP" pada daftar printer di atas.</td></tr>
-            </tbody>
-          </table>
-        </div>
-
-        <div class="card-footer">
-          <span class="muted">Perubahan disimpan ke <code>config.local.json</code> dan langsung mengaktifkan ulang listener TCP.</span>
-          <button id="btn-save-mappings" type="button" class="btn btn-primary">Simpan &amp; Terapkan Mapping</button>
-        </div>
+      <div id="printer-accordion-list" class="accordion-list">
+        <div class="empty-box">Memuat daftar printer...</div>
       </div>
     </section>
 
-    <!-- TAB 2: PENGATURAN API -->
-    <section id="panel-api" class="tab-panel" role="tabpanel">
-      <div class="card">
-        <div class="card-header">
-          <div>
-            <h2>Profil / Alias Target Printer API (Untuk Web LIS)</h2>
-            <p class="muted">Petakan alias standar (<code>default</code>, <code>label</code>, <code>struk</code>, <code>dokumen</code>) ke printer fisik di PC ini. Kode Web LIS di semua PC cukup mengirim <code>"target": "label"</code> tanpa peduli perbedaan nama printer Windows.</p>
-          </div>
-          <button id="btn-add-profile" type="button" class="btn btn-secondary">+ Tambah Alias</button>
-        </div>
-
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th style="width: 140px;">Alias API</th>
-                <th style="width: 170px;">Jalur Output</th>
-                <th>Target Printer / COM / IP:Port</th>
-                <th style="width: 130px;">Protokol Default</th>
-                <th style="width: 150px;">Aksi</th>
-              </tr>
-            </thead>
-            <tbody id="tbody-profiles"></tbody>
-          </table>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-header">
-          <div>
-            <h2>Konfigurasi HTTP JSON API</h2>
-            <p class="muted">Default bind <code>127.0.0.1:9191</code> — aman diakses dari Web LIS di balik Cloudflare HTTPS tanpa Mixed Content.</p>
-          </div>
-        </div>
-        <div class="form-grid-3">
-          <div class="field">
-            <label for="cfg-http-bind">HTTP Bind Address</label>
-            <select id="cfg-http-bind" class="input">
-              <option value="127.0.0.1">127.0.0.1 (Hanya Lokal — Rekomendasi)</option>
-              <option value="0.0.0.0">0.0.0.0 (Lokal &amp; Jaringan LAN)</option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="cfg-http-port">HTTP API Port</label>
-            <input id="cfg-http-port" type="number" class="input" min="1" max="65535" value="9191" />
-          </div>
-          <div class="field">
-            <label for="cfg-http-apikey">API Key Opsional (Header <code>X-API-Key</code>)</label>
-            <input id="cfg-http-apikey" type="text" class="input" placeholder="Kosongkan jika tidak perlu API Key" />
-          </div>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-header">
-          <div>
-            <h2>Batasi Origin CORS Web LIS (Opsional)</h2>
-            <p class="muted"><strong>Kosong = izinkan semua domain Web LIS untuk mencetak</strong> (paling praktis &amp; tanpa ribet). Perubahan konfigurasi server tetap otomatis dikunci hanya dari Dashboard lokal.</p>
-          </div>
-          <span id="cors-mode-badge" class="pill pill-green">Mode Bebas (Semua Origin Cetak)</span>
-        </div>
-        <div class="single-col-add">
-          <input id="input-new-origin" type="text" class="input" placeholder="Opsional — contoh: https://lis.domain.com atau https://*.domain.com" />
-          <button id="btn-add-origin" type="button" class="btn btn-secondary">+ Tambah</button>
-        </div>
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>Origin Web LIS Diizinkan (Kosong = Semua Diizinkan)</th>
-                <th style="width: 90px;">Aksi</th>
-              </tr>
-            </thead>
-            <tbody id="tbody-origins"></tbody>
-          </table>
-        </div>
-        <div class="card-footer">
-          <span class="muted">Header <code>Access-Control-Allow-Private-Network: true</code> otomatis aktif di semua respons API.</span>
-          <button id="btn-save-api" type="button" class="btn btn-primary">Simpan Pengaturan API</button>
-        </div>
-      </div>
-    </section>
-
-    <!-- TAB 3: API TESTER & LIS SNIPPET -->
-    <section id="panel-tester" class="tab-panel" role="tabpanel">
-      <div class="card">
-        <div class="card-header">
-          <div>
-            <h2>Uji Kirim Cetak (<code>POST /api/print/raw</code>)</h2>
-            <p class="muted">Kirim payload ZPL, TSPL, ESC/POS, ESC/P, atau RAW lewat Alias Profil API, OS Spooler, Serial/Bluetooth COM, maupun LAN TCP Relay.</p>
-          </div>
-          <div class="inline-controls">
-            <button type="button" class="btn btn-ghost btn-sm" data-preset="zpl">Preset ZPL</button>
-            <button type="button" class="btn btn-ghost btn-sm" data-preset="tspl">Preset TSPL</button>
-            <button type="button" class="btn btn-ghost btn-sm" data-preset="escpos">Preset ESC/POS (Base64)</button>
-            <button type="button" class="btn btn-ghost btn-sm" data-preset="raw">Preset RAW Teks</button>
-          </div>
-        </div>
-
-        <form id="form-test-api" class="form-stack">
-          <div class="form-grid-4">
-            <div class="field">
-              <label for="api-target-type">Jalur Output</label>
-              <select id="api-target-type" class="input">
-                <option value="profile">Profil / Alias API (default, label, struk)</option>
-                <option value="spooler">OS Spooler RAW (Nama Printer Langsung)</option>
-                <option value="serial">Serial / Bluetooth COM</option>
-                <option value="tcp">LAN TCP Relay (IP:9100)</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="api-target">Target Alias / Printer / COM / IP:Port</label>
-              <input id="api-target" list="datalist-targets" type="text" class="input" placeholder="Kosong = profil default" />
-              <datalist id="datalist-targets"></datalist>
-            </div>
-            <div class="field">
-              <label for="api-protocol">Protokol (Label Audit)</label>
-              <select id="api-protocol" class="input">
-                <option value="ZPL">ZPL / Emulasi ZPL</option>
-                <option value="TSPL">TSPL / EPL</option>
-                <option value="ESCPOS">ESC/POS (Thermal)</option>
-                <option value="ESCP">ESC/P (Dot-Matrix)</option>
-                <option value="RAW">RAW / Lainnya</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="api-encoding">Encoding &amp; Salinan</label>
-              <div class="split-2">
-                <select id="api-encoding" class="input">
-                  <option value="text">text</option>
-                  <option value="base64">base64</option>
-                  <option value="hex">hex</option>
-                </select>
-                <input id="api-copies" type="number" class="input" min="1" max="100" value="1" title="Jumlah salinan" />
-              </div>
-            </div>
-          </div>
-
-          <div class="field">
-            <label for="api-data">Payload Data</label>
-            <textarea id="api-data" class="input code-area" rows="6" required>^XA
-^FO40,30^A0N,28,28^FDLAB-20260001^FS
-^FO40,65^BCN,70,Y,N,N^FDLAB-20260001^FS
-^XZ</textarea>
-          </div>
-
-          <div class="card-footer">
-            <div id="api-test-output" class="muted">Siap mengirim permintaan ke <code>/api/print/raw</code>.</div>
-            <button type="submit" class="btn btn-primary">Kirim Cetak Sekarang</button>
-          </div>
-        </form>
-      </div>
-
-      <div class="card">
-        <div class="card-header">
-          <div>
-            <h2>Contoh Integrasi JavaScript Web LIS (Di Balik Cloudflare HTTPS)</h2>
-            <p class="muted">Browser Chrome/Edge mengizinkan halaman <code>https://lis.domain.com</code> memanggil <code>http://127.0.0.1:9191</code> secara silent tanpa Mixed Content error.</p>
-          </div>
-          <button id="btn-copy-snippet" type="button" class="btn btn-secondary">Salin Kode</button>
-        </div>
-        <pre id="lis-snippet" class="code-block"></pre>
-      </div>
-    </section>
-
-    <!-- TAB 4: AUDIT LOGS -->
-    <section id="panel-logs" class="tab-panel" role="tabpanel">
-      <div class="card">
-        <div class="card-header">
+    <!-- ACCORDION BAWAH 1: AUDIT LOG CETAK -->
+    <details id="acc-logs" class="card section-accordion">
+      <summary class="section-summary">
+        <div class="summary-left">
+          <span class="chev" aria-hidden="true">▸</span>
           <div>
             <h2>Audit Log Cetak Real-Time</h2>
-            <p class="muted">Riwayat seluruh aktivitas cetak TCP 9100+ &amp; HTTP API (juga tersimpan harian di folder <code>logs/</code>).</p>
+            <p class="muted">Riwayat aktivitas cetak TCP 9100+ &amp; HTTP API (tersimpan harian di folder <code>logs/</code>).</p>
           </div>
+        </div>
+        <span id="badge-log-count" class="pill pill-neutral">0 entri</span>
+      </summary>
+      <div class="section-body">
+        <div class="section-toolbar">
+          <label class="checkbox-label">
+            <input id="chk-autolog" type="checkbox" checked />
+            <span>Auto-refresh (3 dtk)</span>
+          </label>
           <div class="inline-controls">
-            <label class="checkbox-label">
-              <input id="chk-autolog" type="checkbox" checked />
-              <span>Auto-refresh (3 dtk)</span>
-            </label>
             <button id="btn-refresh-logs" type="button" class="btn btn-secondary btn-sm">Refresh</button>
             <button id="btn-clear-logs" type="button" class="btn btn-danger-outline btn-sm">Bersihkan Tampilan</button>
           </div>
@@ -360,10 +120,10 @@
                 <th style="width: 155px;">Waktu</th>
                 <th>Sumber</th>
                 <th>Target</th>
-                <th style="width: 90px;">Protokol</th>
-                <th style="width: 90px;">Ukuran</th>
-                <th style="width: 80px;">Durasi</th>
-                <th style="width: 95px;">Status</th>
+                <th style="width: 85px;">Protokol</th>
+                <th style="width: 85px;">Ukuran</th>
+                <th style="width: 75px;">Durasi</th>
+                <th style="width: 90px;">Status</th>
                 <th>Keterangan</th>
               </tr>
             </thead>
@@ -373,8 +133,183 @@
           </table>
         </div>
       </div>
-    </section>
+    </details>
+
+    <!-- ACCORDION BAWAH 2: PENGATURAN LANJUTAN & UJI PAYLOAD API -->
+    <details id="acc-advanced" class="card section-accordion">
+      <summary class="section-summary">
+        <div class="summary-left">
+          <span class="chev" aria-hidden="true">▸</span>
+          <div>
+            <h2>Pengaturan Lanjutan &amp; Uji Payload API</h2>
+            <p class="muted">Atur Bind/Port HTTP API, API Key, Batasi CORS Web LIS (opsional), Idle Timeout TCP, dan uji kirim payload ZPL / TSPL / ESC-POS.</p>
+          </div>
+        </div>
+        <span id="cors-mode-badge" class="pill pill-green">CORS Bebas</span>
+      </summary>
+      <div class="section-body">
+        <div class="adv-grid">
+          <div class="adv-panel">
+            <h3>Server HTTP API &amp; TCP Bridge</h3>
+            <div class="form-grid-2">
+              <div class="field">
+                <label for="cfg-http-bind">HTTP Bind Address</label>
+                <select id="cfg-http-bind" class="input input-sm">
+                  <option value="127.0.0.1">127.0.0.1 (Lokal — Rekomendasi)</option>
+                  <option value="0.0.0.0">0.0.0.0 (Lokal &amp; LAN)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="cfg-http-port">HTTP API Port</label>
+                <input id="cfg-http-port" type="number" class="input input-sm" min="1" max="65535" value="9191" />
+              </div>
+              <div class="field">
+                <label for="cfg-http-apikey">API Key Opsional (<code>X-API-Key</code>)</label>
+                <input id="cfg-http-apikey" type="text" class="input input-sm" placeholder="Kosong = tanpa API Key" />
+              </div>
+              <div class="field">
+                <label for="cfg-tcp-bind">TCP Bridge Bind IP</label>
+                <input id="cfg-tcp-bind" type="text" class="input input-sm" value="0.0.0.0" placeholder="0.0.0.0" />
+              </div>
+              <div class="field">
+                <label for="cfg-tcp-idle">TCP Idle Timeout (ms)</label>
+                <input id="cfg-tcp-idle" type="number" class="input input-sm" min="200" max="60000" value="2000" />
+              </div>
+              <div class="field" style="display:flex;align-items:flex-end;">
+                <label class="checkbox-label">
+                  <input id="cfg-tcp-enabled" type="checkbox" checked />
+                  <span>Aktifkan TCP RAW Bridge Global</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="sub-block">
+              <div class="sub-head">
+                <strong>Batasi Origin CORS Web LIS (Opsional)</strong>
+                <span class="muted">Kosong = semua domain Web LIS diizinkan cetak. Ubah config tetap khusus Dashboard lokal.</span>
+              </div>
+              <div class="single-col-add-compact">
+                <input id="input-new-origin" type="text" class="input input-sm" placeholder="Contoh: https://lis.domain.com atau https://*.domain.com" />
+                <button id="btn-add-origin" type="button" class="btn btn-secondary btn-sm">+ Tambah</button>
+              </div>
+              <table class="data-table compact-table">
+                <tbody id="tbody-origins"></tbody>
+              </table>
+            </div>
+
+            <div class="adv-actions">
+              <button id="btn-save-advanced" type="button" class="btn btn-primary btn-sm">Simpan Pengaturan Lanjutan</button>
+            </div>
+          </div>
+
+          <div class="adv-panel">
+            <div class="sub-head-row">
+              <h3>Uji Kirim Payload Custom (<code>POST /api/print/raw</code>)</h3>
+              <div class="inline-controls">
+                <button type="button" class="btn btn-ghost btn-xs" data-preset="zpl">ZPL</button>
+                <button type="button" class="btn btn-ghost btn-xs" data-preset="tspl">TSPL</button>
+                <button type="button" class="btn btn-ghost btn-xs" data-preset="escpos">ESC/POS</button>
+                <button type="button" class="btn btn-ghost btn-xs" data-preset="raw">RAW</button>
+              </div>
+            </div>
+
+            <form id="form-test-api" class="form-stack-compact">
+              <div class="form-grid-2">
+                <div class="field">
+                  <label for="api-target-type">Jalur Output</label>
+                  <select id="api-target-type" class="input input-sm">
+                    <option value="profile">Alias API (default, label, struk)</option>
+                    <option value="spooler">OS Spooler RAW (Nama Printer)</option>
+                    <option value="serial">Serial / Bluetooth COM</option>
+                    <option value="tcp">LAN TCP Relay (IP:9100)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="api-target">Target</label>
+                  <input id="api-target" list="datalist-targets" type="text" class="input input-sm" placeholder="Kosong = profil default" />
+                  <datalist id="datalist-targets"></datalist>
+                </div>
+                <div class="field">
+                  <label for="api-protocol">Protokol</label>
+                  <select id="api-protocol" class="input input-sm">
+                    <option value="ZPL">ZPL / Emulasi ZPL</option>
+                    <option value="TSPL">TSPL / EPL</option>
+                    <option value="ESCPOS">ESC/POS (Thermal)</option>
+                    <option value="ESCP">ESC/P (Dot-Matrix)</option>
+                    <option value="RAW">RAW / Lainnya</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="api-encoding">Encoding &amp; Salinan</label>
+                  <div class="split-2">
+                    <select id="api-encoding" class="input input-sm">
+                      <option value="text">text</option>
+                      <option value="base64">base64</option>
+                      <option value="hex">hex</option>
+                    </select>
+                    <input id="api-copies" type="number" class="input input-sm" min="1" max="100" value="1" />
+                  </div>
+                </div>
+              </div>
+
+              <div class="field">
+                <label for="api-data">Payload Data</label>
+                <textarea id="api-data" class="input code-area" rows="5" required>^XA
+^FO40,30^A0N,28,28^FDLAB-20260001^FS
+^FO40,65^BCN,70,Y,N,N^FDLAB-20260001^FS
+^XZ</textarea>
+              </div>
+
+              <div class="adv-actions space-between">
+                <span id="api-test-output" class="muted">Siap mengirim ke <code>/api/print/raw</code>.</span>
+                <button type="submit" class="btn btn-primary btn-sm">Kirim Cetak</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+    </details>
   </main>
+
+  <!-- MODAL: TAMBAH PRINTER LAN RELAY -->
+  <dialog id="modal-add-relay" class="modal">
+    <form id="form-add-relay">
+      <div class="modal-head">
+        <h3>Tambah Printer LAN TCP Relay</h3>
+        <button id="btn-close-relay" type="button" class="btn btn-ghost btn-sm">Tutup</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted" style="margin-top:0;margin-bottom:12px;">
+          Daftarkan printer yang tercolok di PC lain (mis. <code>192.168.1.12:9100</code>) sebagai alias API lokal agar Web LIS tetap memanggil <code>http://127.0.0.1:9191</code> tanpa Mixed Content.
+        </p>
+        <div class="form-stack-compact">
+          <div class="field">
+            <label for="relay-addr">Alamat IP:Port Printer LAN</label>
+            <input id="relay-addr" type="text" class="input" placeholder="Contoh: 192.168.1.12:9100" required />
+          </div>
+          <div class="form-grid-2">
+            <div class="field">
+              <label for="relay-alias">Alias API</label>
+              <input id="relay-alias" type="text" class="input" placeholder="Mis. dokumen, kasir, gudang" required />
+            </div>
+            <div class="field">
+              <label for="relay-proto">Protokol Default</label>
+              <select id="relay-proto" class="input">
+                <option value="RAW">RAW</option>
+                <option value="ZPL">ZPL</option>
+                <option value="TSPL">TSPL</option>
+                <option value="ESCPOS">ESC/POS</option>
+                <option value="ESCP">ESC/P</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="submit" class="btn btn-primary">Simpan Printer LAN Relay</button>
+      </div>
+    </form>
+  </dialog>
 
   <!-- MODAL: VERSION SCANNER -->
   <dialog id="modal-version" class="modal">

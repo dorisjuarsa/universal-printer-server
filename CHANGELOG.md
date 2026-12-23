@@ -2,22 +2,26 @@
 
 Semua perubahan penting pada **Universal Printer Server** dicatat di dokumen ini.
 
+## [v1.0.2] - 2026-12-23
+
+### Diubah & Ditingkatkan
+- **Smart Screen (1 Daftar Printer + List Accordion):** Seluruh pengaturan printer kini menyatu dalam 1 daftar utama — klik baris printer untuk membuka detail accordion dan langsung mengatur **Sharing Kantor (TCP `9100+`)** sekaligus **Alias HTTP API Web LIS (`default`/`label`/`struk`/`dokumen`/custom)** dan salin contoh kode JS tanpa pindah-pindah tab.
+- **Tampilan IP Komputer (LAN IP) di Header:** Menampilkan IP jaringan komputer secara otomatis di header atas (klik untuk salin) dan menampilkan alamat `IP:Port` siap pakai di panel Sharing TCP tiap printer.
+- **Panel Accordion Ringkas di Bawah:** *Audit Log Cetak Real-Time* dan *Pengaturan Lanjutan & Tes Payload API* ditempatkan sebagai accordion ringkas agar layar utama tetap bersih.
+
 ## [v1.0.1] - 2026-12-23
 
 ### Ditambahkan
-- **Filter Printer Virtual:** Printer software/virtual Windows (`OneNote`, `Microsoft Print to PDF`, `Microsoft XPS Document Writer`, `Fax`, dll.) disembunyikan secara default agar daftar hanya menampilkan printer fisik, dilengkapi opsi *Tampilkan printer virtual* jika dibutuhkan.
-- **Dropdown Pilih Printer di Mapping TCP `9100+`:** Pemilihan printer tujuan pada mapping port TCP kini menggunakan dropdown daftar printer fisik/COM tanpa perlu mengetik manual.
-- **Menu Test Print Per Baris:** Pilihan format cetak uji (`RAW Teks`, `Label ZPL`, `Struk ESC/POS`) kini tersedia langsung pada tombol **Test Print** di tiap baris printer.
-- **Profil / Alias Target Printer API (`default`, `label`, `struk`, `dokumen`):** Web LIS di semua PC cukup mengirim `"target": "label"` (atau kosong untuk `default`), dan aplikasi lokal otomatis mengarahkan ke printer fisik yang terpasang di masing-masing PC.
-- **Version Scanner di Header Dashboard:** Pemeriksaan versi terbaru non-blocking (timeout 3 detik) ke `version.json` GitHub lengkap dengan jendela catatan rilis dan tautan unduh manual.
-
-### Diubah
-- **Pengaturan Akses Lebih Ringkas:** Whitelist IP LAN dihapus dari UI (diserahkan ke Windows Firewall/jaringan LAN), dan Whitelist Origin CORS kini bersifat opsional (**kosong = izinkan semua domain Web LIS untuk cetak**, sementara perubahan konfigurasi tetap dikunci khusus untuk dashboard lokal).
+- **Filter Printer Virtual:** Printer software/virtual Windows (`OneNote`, `Microsoft Print to PDF`, `Microsoft XPS Document Writer`, `Fax`, dll.) disembunyikan secara default agar daftar hanya menampilkan printer fisik, dilengkapi opsi *Tampilkan printer virtual*.
+- **Dropdown Pilih Printer & Menu Test Print Per Baris:** Pilihan format cetak uji (`RAW Teks`, `Label ZPL`, `Struk ESC/POS`) tersedia langsung di tombol **Test Print** tiap baris printer.
+- **Profil / Alias Target Printer API (`default`, `label`, `struk`, `dokumen`):** Web LIS cukup mengirim `"target": "label"` lintas PC.
+- **Version Scanner di Header Dashboard:** Pemeriksaan versi terbaru non-blocking (timeout 3 detik) ke `version.json` GitHub.
+- **CORS Zero-Config:** Default kosong = izinkan semua domain Web LIS untuk cetak, sementara perubahan konfigurasi tetap dikunci khusus untuk dashboard lokal.
 
 ## [v1.0.0] - 2026-12-23
 
 ### Rilis Awal
 - RAW TCP `9100+` Print Server multi-port tanpa SMB 445 dengan antrean mutex per printer.
-- Local HTTP JSON Print API (`http://127.0.0.1:9191`) dengan header CORS & Private Network Access (`Access-Control-Allow-Private-Network: true`) untuk Web LIS di balik Cloudflare HTTPS.
+- Local HTTP JSON Print API (`http://127.0.0.1:9191`) dengan header CORS & Private Network Access (`Access-Control-Allow-Private-Network: true`).
 - Output 3 jalur: OS Spooler RAW (`winspool.drv` / CUPS), Serial/Bluetooth COM, dan LAN TCP Relay.
 - System Tray native Windows (pure Go, tanpa CMD hitam) + Embedded Web UI (`embed.FS`) + Audit Log harian.

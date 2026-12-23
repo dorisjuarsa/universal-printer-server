@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"net/http"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -193,6 +195,11 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	}
 	cfg := s.cfgMgr.Get()
 	okCount, errCount := s.auditLog.Stats()
+	lanIPs := detectLANIPs()
+	primaryIP := "127.0.0.1"
+	if len(lanIPs) > 0 {
+		primaryIP = lanIPs[0]
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":               true,
 		"status":           "online",
@@ -203,6 +210,8 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		"uptime_seconds":   int64(time.Since(s.startedAt).Seconds()),
 		"started_at":       s.startedAt.Format(time.RFC3339),
 		"api_address":      fmt.Sprintf("http://%s:%d", cfg.HTTPAPI.Bind, cfg.HTTPAPI.Port),
+		"primary_ip":       primaryIP,
+		"lan_ips":          lanIPs,
 		"tcp_enabled":      cfg.TCPBridge.Enabled,
 		"active_tcp_ports": s.bridge.ActivePorts(),
 		"stats": map[string]int64{
@@ -210,6 +219,91 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 			"print_error": errCount,
 		},
 	})
+}
+
+func detectLANIPs() []string {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return []string{}
+	}
+
+	type scoredIP struct {
+		ip    string
+		score int
+	}
+	seen := make(map[string]struct{})
+	scored := make([]scoredIP, 0)
+
+	for _, iface := range ifaces {
+		if (iface.Flags&net.FlagUp) == 0 || (iface.Flags&net.FlagLoopback) != 0 {
+			continue
+		}
+		lname := strings.ToLower(iface.Name)
+		isVirtual := strings.Contains(lname, "docker") ||
+			strings.Contains(lname, "vethernet") ||
+			strings.Contains(lname, "wsl") ||
+			strings.Contains(lname, "virtual") ||
+			strings.Contains(lname, "vmware") ||
+			strings.Contains(lname, "vbox") ||
+			strings.Contains(lname, "br-") ||
+			strings.Contains(lname, "tailscale") ||
+			strings.Contains(lname, "zerotier") ||
+			strings.Contains(lname, "tun") ||
+			strings.Contains(lname, "tap")
+
+		addrs, err := iface.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, addr := range addrs {
+			var ip net.IP
+			switch v := addr.(type) {
+			case *net.IPNet:
+				ip = v.IP
+			case *net.IPAddr:
+				ip = v.IP
+			}
+			if ip == nil {
+				continue
+			}
+			ip4 := ip.To4()
+			if ip4 == nil || ip4.IsLoopback() || ip4.IsLinkLocalUnicast() {
+				continue
+			}
+			s := ip4.String()
+			if _, dup := seen[s]; dup {
+				continue
+			}
+			seen[s] = struct{}{}
+
+			// Prioritize physical LAN private subnets (192.168.x.x, 10.x.x.x, 172.16-31.x.x)
+			sc := 50
+			if isVirtual {
+				sc += 100
+			}
+			if ip4[0] == 192 && ip4[1] == 168 {
+				sc -= 30
+			} else if ip4[0] == 10 {
+				sc -= 20
+			} else if ip4[0] == 172 && ip4[1] >= 16 && ip4[1] <= 31 {
+				sc -= 10
+			}
+			scored = append(scored, scoredIP{ip: s, score: sc})
+		}
+	}
+
+	sort.Slice(scored, func(i, j int) bool {
+		if scored[i].score != scored[j].score {
+			return scored[i].score < scored[j].score
+		}
+		return scored[i].ip < scored[j].ip
+	})
+
+	out := make([]string, 0, len(scored))
+	for _, item := range scored {
+		out = append(out, item.ip)
+	}
+	return out
 }
 
 func (s *Server) handleVersion(w http.ResponseWriter, r *http.Request) {

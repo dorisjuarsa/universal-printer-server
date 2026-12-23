@@ -1,14 +1,12 @@
 {
-  "version": "1.0.1",
+  "version": "1.0.2",
   "released_at": "2026-12-23",
   "repo_url": "https://github.com/dorisjuarsa/universal-printer-server",
   "download_url": "https://github.com/dorisjuarsa/universal-printer-server/releases",
   "changelog_url": "https://github.com/dorisjuarsa/universal-printer-server/blob/main/CHANGELOG.md",
   "highlights": [
-    "Filter printer virtual (OneNote, Print to PDF, XPS, Fax) secara default + toggle opsional",
-    "Dropdown pilih printer langsung di Mapping Port TCP 9100+ dan menu Test Print per baris printer",
-    "Tab Pengaturan API dengan Profil/Alias Printer (default, label, struk, dokumen) untuk Web LIS",
-    "CORS zero-config (default kosong = bebas cetak semua origin) + proteksi ubah config khusus lokal",
-    "Version Scanner (cek pembaruan otomatis non-blocking 3 detik) di header dashboard"
+    "Smart Screen 1 Daftar Printer Terpadu + List Accordion (atur Sharing TCP 9100+ dan Alias API langsung di tiap printer tanpa pindah tab)",
+    "Tampilan IP LAN Komputer di Header (klik untuk salin) + panduan alamat IP:Port otomatis pada panel Sharing TCP",
+    "Panel Accordion terpisah yang ringkas untuk Audit Log Cetak Real-Time serta Pengaturan Lanjutan & Uji Payload API"
   ]
 }

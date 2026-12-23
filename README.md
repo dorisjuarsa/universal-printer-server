@@ -12,21 +12,22 @@ Aplikasi portabel ringan (`UniversalPrinterServer.exe`, **Go + Embedded Web UI +
      - `spooler`: OS Spooler RAW (`winspool.drv` di Windows, CUPS `lp -o raw` di Linux)
      - `serial`: Port Bluetooth / USB-Serial COM (`COM4`, dll.)
      - `tcp`: **LAN Relay** (browser tetap panggil `http://127.0.0.1:9191`, aplikasi meneruskan via TCP `9100` ke PC/printer lain di LAN!)
-3. **Dashboard Ramah Lapangan:**
-   - Printer virtual bawaan (`OneNote`, `Microsoft Print to PDF`, `XPS`, `Fax`, dll.) disembunyikan secara default agar hanya menampilkan printer fisik (tersedia toggle opsional).
+3. **Smart Screen Dashboard (1 Daftar Printer + Accordion):**
+   - Tampilan **IP LAN Komputer** langsung di header atas (klik untuk salin) + alamat `IP:Port` siap pakai pada tiap printer yang di-share.
+   - 1 daftar utama berisi seluruh printer fisik & Bluetooth COM (printer virtual seperti `OneNote`, `Microsoft Print to PDF`, `XPS`, `Fax` disembunyikan default + toggle opsional). Klik baris printer untuk membuka accordion pengaturan **Sharing TCP `9100+`** dan **Alias API Web LIS** sekaligus.
    - **Version Scanner** di header atas (cek pembaruan non-blocking timeout 3 detik ke `version.json` GitHub).
 
 ---
 
 ## Cara Penggunaan (Windows)
 
-1. Ekstrak paket `UniversalPrinterServer-v1.0.1-windows-amd64.zip` ke folder aplikasi (misalnya `C:\UniversalPrinterServer\`).
+1. Ekstrak paket `UniversalPrinterServer-v1.0.2-windows-amd64.zip` ke folder aplikasi (misalnya `C:\UniversalPrinterServer\`).
 2. Jalankan `UniversalPrinterServer.exe` — aplikasi berjalan senyap di **System Tray** (pojok kanan bawah dekat jam, tanpa jendela CMD hitam).
 3. Klik ikon **Universal Printer Server** di System Tray → pilih **`Buka Dashboard (http://127.0.0.1:9191)`** (atau klik ganda ikon tray).
-4. Atur:
-   - **Tab Printer & TCP 9100+:** Pilih **`Test Print ▾`** (`RAW` / `ZPL` / `ESC/POS`) langsung di baris printer, atau klik **`+ Tambah Port`** / **`+ Map TCP`** untuk membagikan printer ke LAN lewat port `9100+`.
-   - **Tab Pengaturan API:** Petakan alias `default`, `label`, `struk`, `dokumen` ke printer fisik PC ini (dan opsional isi batasan Origin CORS jika diinginkan).
-   - Semua pengaturan lokal otomatis tersimpan ke `config.local.json`.
+4. Pada daftar printer utama, klik baris printer mana saja untuk membuka **Accordion** pengaturan:
+   - **Sharing Kantor (TCP `9100+`):** Centang *Aktifkan*, cek port (`9100`, `9101`, ...), lalu salin alamat `IP:Port` untuk PC lain.
+   - **Web LIS / HTTP API:** Pilih alias (`default`, `label`, `struk`, `dokumen`, atau custom) dan klik **Salin Contoh JS**.
+   - Klik **Simpan Perubahan** — otomatis tersimpan ke `config.local.json`.
 
 > **Tips PC Client Windows (Cetak Kantor via TCP 9100+):**
 > Pada *Printer Properties → Ports → Add Port → Standard TCP/IP Port*, masukkan IP PC server dan port `9100` (Protocol: **Raw**). Nonaktifkan **SNMP Status Enabled** dan **Enable Bidirectional Support** agar cetak Dot-Matrix/Laser stabil.
@@ -75,7 +76,7 @@ chmod +x build.sh
 
 Hasil build tersedia di folder `dist/`:
 - `dist/UniversalPrinterServer.exe` (single binary Windows 64-bit, `CGO_ENABLED=0`, `-H=windowsgui`)
-- `dist/UniversalPrinterServer-v1.0.1-windows-amd64.zip`
+- `dist/UniversalPrinterServer-v1.0.2-windows-amd64.zip`
 
 Menjalankan seluruh unit & integration test:
 

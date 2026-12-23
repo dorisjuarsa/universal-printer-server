@@ -1,4 +1,6 @@
 (() => {
+  const STANDARD_ALIASES = ["default", "label", "struk", "dokumen"];
+
   const state = {
     health: null,
     version: null,
@@ -7,7 +9,7 @@
     tcpStatuses: [],
     config: null,
     showVirtual: false,
-    activeTab: "printers",
+    openKeys: new Set(),
   };
 
   const $ = (sel) => document.querySelector(sel);
@@ -27,6 +29,15 @@
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;");
+  }
+
+  async function copyText(text, successMsg) {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast(successMsg || "Disalin ke clipboard.", "ok");
+    } catch (_) {
+      toast("Gagal menyalin otomatis ke clipboard.", "err");
+    }
   }
 
   async function api(path, opts = {}) {
@@ -53,9 +64,8 @@
     return `${(n / (1024 * 1024)).toFixed(2)} MB`;
   }
 
-  function visiblePrinters() {
-    if (state.showVirtual) return state.printers;
-    return state.printers.filter((p) => !p.is_virtual);
+  function primaryIP() {
+    return state.health?.primary_ip || "127.0.0.1";
   }
 
   function closeAllDropdowns() {
@@ -68,28 +78,15 @@
     }
   });
 
-  // --- Tabs ---
-  function initTabs() {
-    $$(".tab").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const target = btn.dataset.tab;
-        state.activeTab = target;
-        $$(".tab").forEach((b) => {
-          const active = b.dataset.tab === target;
-          b.classList.toggle("active", active);
-          b.setAttribute("aria-selected", active ? "true" : "false");
-        });
-        $$(".tab-panel").forEach((p) => {
-          p.classList.toggle("active", p.id === `panel-${target}`);
-        });
-        if (target === "logs") {
-          loadLogs();
-        }
-      });
-    });
+  function nextFreeTCPPort() {
+    const used = new Set((state.config?.tcp_bridge?.mappings || []).map((m) => Number(m.port)));
+    const apiPort = Number(state.config?.http_api?.port || 9191);
+    let port = 9100;
+    while (used.has(port) || port === apiPort) port++;
+    return port;
   }
 
-  // --- Loaders ---
+  // --- Data Loader ---
   async function loadAll() {
     try {
       const [health, printersRes, cfgRes, verRes] = await Promise.all([
@@ -107,15 +104,15 @@
         state.version = verRes.version;
       }
 
-      renderHealth();
+      renderHeaderAndStats();
       renderVersionBadge();
-      renderPrinters();
-      renderSerialPorts();
-      renderMappings();
-      renderAPISettings();
+      renderUnifiedPrinters();
+      renderAdvancedSettings();
       updateTesterDatalist();
-      renderSnippet();
 
+      if ($("#acc-logs").open) {
+        loadLogs();
+      }
       if (state.version?.state === "checking") {
         setTimeout(loadVersionOnly, 1800);
       }
@@ -137,10 +134,40 @@
     } catch (_) {}
   }
 
+  function renderHeaderAndStats() {
+    const h = state.health;
+    if (!h) return;
+
+    const ipBtn = $("#btn-ip-pill");
+    const ip = h.primary_ip || "127.0.0.1";
+    const allIPs = (h.lan_ips && h.lan_ips.length) ? h.lan_ips.join(", ") : ip;
+    ipBtn.textContent = `IP LAN: ${ip}`;
+    ipBtn.title = `Klik untuk salin IP • Semua IP terdeteksi: ${allIPs}`;
+
+    $("#badge-os").textContent = `${h.os}/${h.arch}`;
+    const st = $("#stat-status");
+    st.textContent = "Online";
+    st.className = "dot-status online";
+    $("#stat-api-addr").textContent = `${h.api_address} • Uptime ${formatUptime(h.uptime_seconds)}`;
+
+    const ports = h.active_tcp_ports || [];
+    $("#stat-tcp-count").textContent = `${ports.length} Port`;
+    $("#stat-tcp-ports").textContent = ports.length
+      ? `${ip}:${ports.join(", :")}`
+      : "Belum ada port TCP aktif";
+
+    const physCount = state.printers.filter((p) => !p.is_virtual).length;
+    $("#stat-printers-count").textContent = `${physCount} Printer Fisik`;
+    $("#stat-serial-count").textContent = `${state.serialPorts.length} Serial / Bluetooth COM`;
+
+    $("#stat-jobs-ok").textContent = `${h.stats?.print_ok ?? 0} Sukses`;
+    $("#stat-jobs-err").textContent = `${h.stats?.print_error ?? 0} Gagal / Diblokir`;
+  }
+
   function renderVersionBadge() {
     const btn = $("#btn-version-pill");
     const v = state.version;
-    const cur = v?.current_version || state.health?.version || "1.0.1";
+    const cur = v?.current_version || state.health?.version || "1.0.2";
     if (!v || v.state === "checking") {
       btn.className = "pill pill-btn pill-neutral";
       btn.textContent = `v${cur} • Memindai...`;
@@ -193,25 +220,120 @@
     `;
   }
 
-  function renderHealth() {
-    const h = state.health;
-    if (!h) return;
-    $("#badge-os").textContent = `${h.os}/${h.arch}`;
-    const st = $("#stat-status");
-    st.textContent = "Online";
-    st.className = "dot-status online";
-    $("#stat-api-addr").textContent = `${h.api_address} • Uptime ${formatUptime(h.uptime_seconds)}`;
+  // --- Unified Printer Model (OS Printers + Serial COM + Saved LAN Relay / Offline) ---
+  function findTCPMappingFor(targetType, target) {
+    const mappings = state.config?.tcp_bridge?.mappings || [];
+    const key = targetType === "serial" ? `serial:${target}` : target;
+    return mappings.find((m) => m.printer.toLowerCase() === key.toLowerCase()) || null;
+  }
 
-    const ports = h.active_tcp_ports || [];
-    $("#stat-tcp-count").textContent = `${ports.length} Port`;
-    $("#stat-tcp-ports").textContent = ports.length ? `Port ${ports.join(", ")}` : "Belum ada port TCP aktif";
+  function findTCPStatusFor(port) {
+    return state.tcpStatuses.find((s) => Number(s.port) === Number(port)) || null;
+  }
 
-    const physCount = state.printers.filter((p) => !p.is_virtual).length;
-    $("#stat-printers-count").textContent = `${physCount} Printer Fisik`;
-    $("#stat-serial-count").textContent = `${state.serialPorts.length} Serial / Bluetooth COM`;
+  function findAPIProfilesFor(targetType, target) {
+    const profiles = state.config?.http_api?.profiles || [];
+    return profiles.filter(
+      (p) =>
+        (p.target_type || "spooler").toLowerCase() === targetType.toLowerCase() &&
+        (p.target || "").toLowerCase() === target.toLowerCase()
+    );
+  }
 
-    $("#stat-jobs-ok").textContent = `${h.stats?.print_ok ?? 0} Sukses`;
-    $("#stat-jobs-err").textContent = `${h.stats?.print_error ?? 0} Gagal / Diblokir`;
+  function buildUnifiedItems() {
+    const items = [];
+    const seen = new Set();
+
+    // 1. OS Spooler Printers
+    state.printers.forEach((p) => {
+      const mapping = findTCPMappingFor("spooler", p.name);
+      const profiles = findAPIProfilesFor("spooler", p.name);
+      const hasConfig = Boolean(mapping || profiles.length);
+      if (p.is_virtual && !state.showVirtual && !hasConfig) {
+        return;
+      }
+      const key = `spooler::${p.name}`;
+      seen.add(key.toLowerCase());
+      items.push({
+        key,
+        targetType: "spooler",
+        target: p.name,
+        displayName: p.name,
+        portLabel: p.port || "Spooler",
+        driver: p.driver || "",
+        status: p.status || "Online",
+        online: p.online,
+        isDefault: p.is_default,
+        isVirtual: p.is_virtual,
+        mapping,
+        profiles,
+      });
+    });
+
+    // 2. Serial / Bluetooth COM Ports
+    state.serialPorts.forEach((s) => {
+      const key = `serial::${s.port}`;
+      seen.add(key.toLowerCase());
+      items.push({
+        key,
+        targetType: "serial",
+        target: s.port,
+        displayName: `Serial / Bluetooth (${s.port})`,
+        portLabel: s.port,
+        driver: s.device || "COM Port",
+        status: "COM Siap",
+        online: true,
+        isSerial: true,
+        mapping: findTCPMappingFor("serial", s.port),
+        profiles: findAPIProfilesFor("serial", s.port),
+      });
+    });
+
+    // 3. Saved TCP mappings pointing to currently offline/unplugged printers
+    (state.config?.tcp_bridge?.mappings || []).forEach((m) => {
+      const isSer = m.printer.toLowerCase().startsWith("serial:");
+      const tt = isSer ? "serial" : "spooler";
+      const tgt = isSer ? m.printer.slice(7).trim() : m.printer;
+      const key = `${tt}::${tgt}`;
+      if (seen.has(key.toLowerCase())) return;
+      seen.add(key.toLowerCase());
+      items.push({
+        key,
+        targetType: tt,
+        target: tgt,
+        displayName: tgt,
+        portLabel: isSer ? tgt : "Tidak tercolok",
+        driver: "Tersimpan di config.local.json",
+        status: "Offline",
+        online: false,
+        mapping: m,
+        profiles: findAPIProfilesFor(tt, tgt),
+      });
+    });
+
+    // 4. Saved API profiles (especially LAN TCP Relay or offline printers)
+    (state.config?.http_api?.profiles || []).forEach((prof) => {
+      if (!prof.target) return;
+      const tt = (prof.target_type || "spooler").toLowerCase();
+      const key = `${tt}::${prof.target}`;
+      if (seen.has(key.toLowerCase())) return;
+      seen.add(key.toLowerCase());
+      items.push({
+        key,
+        targetType: tt,
+        target: prof.target,
+        displayName: tt === "tcp" ? `LAN Relay (${prof.target})` : prof.target,
+        portLabel: tt === "tcp" ? prof.target : "Tersimpan",
+        driver: tt === "tcp" ? "Forward via RAW TCP ke PC/Printer LAN" : "Tersimpan di config.local.json",
+        status: tt === "tcp" ? "LAN Relay" : "Offline",
+        online: tt === "tcp",
+        isRelay: tt === "tcp",
+        mapping: tt === "tcp" ? null : findTCPMappingFor(tt, prof.target),
+        profiles: findAPIProfilesFor(tt, prof.target),
+      });
+    });
+
+    return items;
   }
 
   function testDropdownHtml(targetType, target) {
@@ -237,7 +359,204 @@
       </div>`;
   }
 
-  function wireDropdowns(container) {
+  function buildJSSnippetForItem(targetType, target, alias, protocol) {
+    const port = state.config?.http_api?.port || 9191;
+    const apiKey = state.config?.http_api?.api_key || "";
+    const keyHeader = apiKey ? `\n    "X-API-Key": "${apiKey}",` : "";
+    const useAlias = Boolean(alias);
+    const bodyObj = useAlias
+      ? { target: alias, protocol: protocol || "RAW", encoding: "text", copies: 1, data: "ISI_DATA_CETAK" }
+      : { target_type: targetType, target, protocol: protocol || "RAW", encoding: "text", copies: 1, data: "ISI_DATA_CETAK" };
+
+    return `await fetch("http://127.0.0.1:${port}/api/print/raw", {\n  method: "POST",\n  headers: {\n    "Content-Type": "application/json",${keyHeader}\n  },\n  body: JSON.stringify(${JSON.stringify(bodyObj, null, 2).replace(/\n/g, "\n  ")}),\n});`;
+  }
+
+  function renderUnifiedPrinters() {
+    const container = $("#printer-accordion-list");
+    const virtualCount = state.printers.filter((p) => p.is_virtual).length;
+    const note = $("#virtual-hidden-note");
+    note.textContent = (!state.showVirtual && virtualCount > 0)
+      ? `(${virtualCount} printer virtual disembunyikan)`
+      : "";
+
+    const items = buildUnifiedItems();
+    if (!items.length) {
+      container.innerHTML = `<div class="empty-box">${
+        virtualCount > 0
+          ? `Tidak ada printer fisik terdeteksi (${virtualCount} printer virtual disembunyikan). Centang "Tampilkan printer virtual" di kanan atas jika ingin melihatnya.`
+          : "Tidak ada printer lokal atau COM port terdeteksi. Pastikan driver printer sudah terpasang lalu klik Muat Ulang."
+      }</div>`;
+      return;
+    }
+
+    const ip = primaryIP();
+
+    container.innerHTML = items
+      .map((item) => {
+        const isOpen = state.openKeys.has(item.key);
+        const mp = item.mapping;
+        const live = mp ? findTCPStatusFor(mp.port) : null;
+
+        let tcpBadge = `<span class="pill pill-subtle">TCP: Off</span>`;
+        if (mp && mp.enabled) {
+          if (live && live.listening) {
+            tcpBadge = `<span class="pill pill-green">TCP :${mp.port} Aktif</span>`;
+          } else if (live && live.error) {
+            tcpBadge = `<span class="pill pill-red" title="${escapeHtml(live.error)}">TCP :${mp.port} Error</span>`;
+          } else {
+            tcpBadge = `<span class="pill pill-amber">TCP :${mp.port}</span>`;
+          }
+        } else if (item.isRelay) {
+          tcpBadge = `<span class="pill pill-indigo">LAN Relay</span>`;
+        }
+
+        const primaryProf = item.profiles[0] || null;
+        const apiBadge = item.profiles.length
+          ? `<span class="pill pill-blue">API: ${escapeHtml(item.profiles.map((p) => p.alias).join(", "))}</span>`
+          : `<span class="pill pill-subtle">API: Nama Langsung</span>`;
+
+        const statusPill = item.isRelay
+          ? ""
+          : `<span class="pill ${item.online ? "pill-green" : "pill-amber"}">${escapeHtml(item.status)}</span>`;
+
+        const extraBadges = [
+          item.isDefault ? `<span class="pill pill-blue">Default OS</span>` : "",
+          item.isVirtual ? `<span class="pill pill-neutral">Virtual</span>` : "",
+          item.isSerial ? `<span class="pill pill-indigo">Serial/BT</span>` : "",
+        ].join("");
+
+        const curAlias = primaryProf ? primaryProf.alias : "";
+        const isCustomAlias = curAlias !== "" && !STANDARD_ALIASES.includes(curAlias);
+        const curProto = primaryProf ? (primaryProf.protocol || "RAW") : "RAW";
+
+        const tcpEnabled = Boolean(mp && mp.enabled);
+        const tcpPortVal = mp ? mp.port : nextFreeTCPPort();
+        const tcpLabelVal = mp ? (mp.label || "") : "";
+
+        const tcpBoxHtml = item.isRelay
+          ? `
+            <div class="detail-box">
+              <div class="detail-box-title">
+                <span>Jalur LAN TCP Relay</span>
+                <span class="pill pill-indigo">Remote PC</span>
+              </div>
+              <p class="muted" style="margin:0;">Printer ini meneruskan data cetak dari API lokal <code>127.0.0.1</code> ke alamat LAN <code>${escapeHtml(item.target)}</code>.</p>
+              <div class="hint-box">
+                <span>Target Relay: <code>${escapeHtml(item.target)}</code></span>
+                <button type="button" class="btn btn-danger-outline btn-xs btn-remove-relay">Hapus Relay</button>
+              </div>
+            </div>`
+          : `
+            <div class="detail-box">
+              <div class="detail-box-title">
+                <span>Sharing Kantor (RAW TCP 9100+)</span>
+                <label class="checkbox-label" style="font-size:12.5px;">
+                  <input type="checkbox" class="acc-tcp-enabled" ${tcpEnabled ? "checked" : ""} />
+                  <span>Aktifkan</span>
+                </label>
+              </div>
+              <div class="form-grid-2">
+                <div class="field">
+                  <label>Port TCP (Unik per Printer)</label>
+                  <input type="number" class="input input-sm acc-tcp-port" min="1" max="65535" value="${tcpPortVal}" />
+                </div>
+                <div class="field">
+                  <label>Label / Ruangan</label>
+                  <input type="text" class="input input-sm acc-tcp-label" value="${escapeHtml(tcpLabelVal)}" placeholder="Mis. Loket Dot-Matrix" />
+                </div>
+              </div>
+              <div class="hint-box">
+                <span>Alamat PC Client: <code class="acc-tcp-preview">${escapeHtml(ip)}:${tcpPortVal}</code></span>
+                <button type="button" class="btn btn-secondary btn-xs acc-copy-tcp">Salin IP:Port</button>
+              </div>
+              ${live && live.error ? `<div class="muted" style="color:var(--danger);">Error listener: ${escapeHtml(live.error)}</div>` : ""}
+            </div>`;
+
+        return `
+          <div class="printer-acc ${isOpen ? "open" : ""}" data-item-key="${escapeHtml(item.key)}" data-tt="${escapeHtml(item.targetType)}" data-target="${escapeHtml(item.target)}">
+            <div class="printer-row" role="button" tabindex="0" aria-expanded="${isOpen ? "true" : "false"}">
+              <div class="printer-row-left">
+                <span class="chev" aria-hidden="true">▸</span>
+                <div>
+                  <div class="printer-name">
+                    <span>${escapeHtml(item.displayName)}</span>
+                    ${extraBadges}
+                    ${statusPill}
+                  </div>
+                  <div class="printer-sub">
+                    Port: <code>${escapeHtml(item.portLabel)}</code>${item.driver ? ` • ${escapeHtml(item.driver)}` : ""}
+                  </div>
+                </div>
+              </div>
+
+              <div class="printer-row-badges">
+                ${tcpBadge}
+                ${apiBadge}
+              </div>
+
+              <div class="printer-row-actions">
+                ${testDropdownHtml(item.targetType, item.target)}
+                <button type="button" class="btn btn-ghost btn-sm btn-toggle-acc">${isOpen ? "Tutup ▴" : "Atur ▾"}</button>
+              </div>
+            </div>
+
+            <div class="printer-detail">
+              <div class="detail-grid">
+                ${tcpBoxHtml}
+
+                <div class="detail-box">
+                  <div class="detail-box-title">
+                    <span>Akses Web LIS / HTTP JSON API</span>
+                    <span class="pill pill-blue">127.0.0.1:${state.config?.http_api?.port || 9191}</span>
+                  </div>
+                  <div class="form-grid-2">
+                    <div class="field">
+                      <label>Alias API (Opsional)</label>
+                      <select class="input input-sm acc-api-alias">
+                        <option value="" ${curAlias === "" ? "selected" : ""}>Tanpa Alias (Pakai Nama Printer)</option>
+                        <option value="default" ${curAlias === "default" ? "selected" : ""}>default — Printer Utama API</option>
+                        <option value="label" ${curAlias === "label" ? "selected" : ""}>label — Label / Barcode LIS</option>
+                        <option value="struk" ${curAlias === "struk" ? "selected" : ""}>struk — Struk / Antrean Thermal</option>
+                        <option value="dokumen" ${curAlias === "dokumen" ? "selected" : ""}>dokumen — Dot-Matrix / Laser</option>
+                        <option value="__custom__" ${isCustomAlias ? "selected" : ""}>Custom Alias...</option>
+                      </select>
+                    </div>
+                    <div class="field">
+                      <label>Protokol Default</label>
+                      <select class="input input-sm acc-api-proto">
+                        <option value="RAW" ${curProto === "RAW" ? "selected" : ""}>RAW / Umum</option>
+                        <option value="ZPL" ${curProto === "ZPL" ? "selected" : ""}>ZPL / Emulasi ZPL</option>
+                        <option value="TSPL" ${curProto === "TSPL" ? "selected" : ""}>TSPL / EPL</option>
+                        <option value="ESCPOS" ${curProto === "ESCPOS" ? "selected" : ""}>ESC/POS (Thermal)</option>
+                        <option value="ESCP" ${curProto === "ESCP" ? "selected" : ""}>ESC/P (Dot-Matrix)</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div class="field acc-custom-alias-wrap" style="${isCustomAlias ? "" : "display:none;"}">
+                    <label>Nama Custom Alias (huruf kecil tanpa spasi)</label>
+                    <input type="text" class="input input-sm acc-custom-alias" value="${escapeHtml(isCustomAlias ? curAlias : "")}" placeholder="Contoh: farmasi, poli_gigi" />
+                  </div>
+                  <div class="hint-box">
+                    <span>Target di Web LIS: <code class="acc-api-target-preview">${escapeHtml(curAlias || item.target)}</code></span>
+                    <button type="button" class="btn btn-secondary btn-xs acc-copy-js">Salin Contoh JS</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="detail-footer">
+                <span class="muted">Menyimpan perubahan ke <code>config.local.json</code> &amp; langsung menerapkan listener TCP.</span>
+                <button type="button" class="btn btn-primary btn-sm acc-save-btn">Simpan Perubahan</button>
+              </div>
+            </div>
+          </div>`;
+      })
+      .join("");
+
+    wireAccordionEvents(container);
+  }
+
+  function wireAccordionEvents(container) {
+    // Dropdown Test Print inside rows
     container.querySelectorAll(".dropdown-toggle").forEach((btn) => {
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -247,330 +566,212 @@
         if (!wasOpen) dd.classList.add("open");
       });
     });
+
     container.querySelectorAll("[data-run-test]").forEach((btn) => {
-      btn.addEventListener("click", () => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
         closeAllDropdowns();
         runTestPrint(btn.dataset.tt, btn.dataset.target, btn.dataset.runTest);
       });
     });
-  }
 
-  function renderPrinters() {
-    const tbody = $("#tbody-printers");
-    const virtualCount = state.printers.filter((p) => p.is_virtual).length;
-    const note = $("#virtual-hidden-note");
-    if (!state.showVirtual && virtualCount > 0) {
-      note.textContent = `(${virtualCount} printer virtual disembunyikan)`;
-    } else {
-      note.textContent = "";
-    }
+    container.querySelectorAll(".printer-acc").forEach((acc) => {
+      const key = acc.dataset.itemKey;
+      const targetType = acc.dataset.tt;
+      const target = acc.dataset.target;
+      const row = acc.querySelector(".printer-row");
+      const toggleBtn = acc.querySelector(".btn-toggle-acc");
 
-    const list = visiblePrinters();
-    if (!list.length) {
-      tbody.innerHTML = `<tr><td colspan="4" class="empty">${
-        virtualCount > 0
-          ? `Tidak ada printer fisik terdeteksi (${virtualCount} printer virtual disembunyikan). Centang "Tampilkan printer virtual" jika ingin melihatnya.`
-          : "Tidak ada printer lokal terdeteksi oleh OS. Pastikan driver printer sudah terpasang."
-      }</td></tr>`;
-      return;
-    }
+      const toggleOpen = () => {
+        const open = acc.classList.toggle("open");
+        row.setAttribute("aria-expanded", open ? "true" : "false");
+        toggleBtn.textContent = open ? "Tutup ▴" : "Atur ▾";
+        if (open) state.openKeys.add(key);
+        else state.openKeys.delete(key);
+      };
 
-    tbody.innerHTML = list
-      .map((p) => {
-        const badgeClass = p.online ? "pill-green" : "pill-amber";
-        const defBadge = p.is_default ? ` <span class="pill pill-blue">Default</span>` : "";
-        const virtBadge = p.is_virtual ? ` <span class="pill pill-neutral">Virtual</span>` : "";
-        return `
-          <tr>
-            <td>
-              <strong>${escapeHtml(p.name)}</strong>${defBadge}${virtBadge}
-              ${p.driver ? `<div class="muted">${escapeHtml(p.driver)}</div>` : ""}
-            </td>
-            <td><code>${escapeHtml(p.port || "-")}</code></td>
-            <td><span class="pill ${badgeClass}">${escapeHtml(p.status || "Unknown")}</span></td>
-            <td class="col-actions">
-              ${testDropdownHtml("spooler", p.name)}
-              <button type="button" class="btn btn-ghost btn-sm" data-map-printer="${escapeHtml(p.name)}">+ Map TCP</button>
-            </td>
-          </tr>`;
-      })
-      .join("");
-
-    wireDropdowns(tbody);
-    tbody.querySelectorAll("[data-map-printer]").forEach((btn) => {
-      btn.addEventListener("click", () => addMappingRow(btn.dataset.mapPrinter));
-    });
-  }
-
-  function renderSerialPorts() {
-    const tbody = $("#tbody-serials");
-    if (!state.serialPorts.length) {
-      tbody.innerHTML = `<tr><td colspan="3" class="empty">Tidak ada COM / Serial Bluetooth port terdeteksi.</td></tr>`;
-      return;
-    }
-    tbody.innerHTML = state.serialPorts
-      .map(
-        (s) => `
-        <tr>
-          <td><code>${escapeHtml(s.port)}</code></td>
-          <td>${escapeHtml(s.device || "-")}</td>
-          <td class="col-actions">
-            ${testDropdownHtml("serial", s.port)}
-            <button type="button" class="btn btn-ghost btn-sm" data-map-serial="serial:${escapeHtml(s.port)}">+ Map TCP</button>
-          </td>
-        </tr>`
-      )
-      .join("");
-
-    wireDropdowns(tbody);
-    tbody.querySelectorAll("[data-map-serial]").forEach((btn) => {
-      btn.addEventListener("click", () => addMappingRow(btn.dataset.mapSerial));
-    });
-  }
-
-  function buildPrinterSelectOptions(selectedValue, includeSerialPrefix = true) {
-    const list = visiblePrinters();
-    const opts = [`<option value="">-- Pilih Printer --</option>`];
-    let matched = selectedValue === "";
-
-    list.forEach((p) => {
-      const sel = p.name === selectedValue ? " selected" : "";
-      if (sel) matched = true;
-      const suffix = p.is_virtual ? " [Virtual]" : (p.port ? ` (${p.port})` : "");
-      opts.push(`<option value="${escapeHtml(p.name)}"${sel}>${escapeHtml(p.name)}${escapeHtml(suffix)}</option>`);
-    });
-
-    if (includeSerialPrefix && state.serialPorts.length) {
-      state.serialPorts.forEach((s) => {
-        const val = `serial:${s.port}`;
-        const sel = val === selectedValue ? " selected" : "";
-        if (sel) matched = true;
-        opts.push(`<option value="${escapeHtml(val)}"${sel}>Serial/BT: ${escapeHtml(s.port)} ${s.device ? "(" + escapeHtml(s.device) + ")" : ""}</option>`);
+      row.addEventListener("click", (e) => {
+        if (e.target.closest(".dropdown") || e.target.closest(".btn-toggle-acc")) return;
+        toggleOpen();
       });
-    }
-
-    if (selectedValue && !matched) {
-      opts.push(`<option value="${escapeHtml(selectedValue)}" selected>${escapeHtml(selectedValue)} (Tersimpan / Tidak Terdeteksi)</option>`);
-    }
-    return opts.join("");
-  }
-
-  function buildSerialSelectOptions(selectedValue) {
-    const opts = [`<option value="">-- Pilih COM Port --</option>`];
-    let matched = selectedValue === "";
-    state.serialPorts.forEach((s) => {
-      const sel = s.port === selectedValue ? " selected" : "";
-      if (sel) matched = true;
-      opts.push(`<option value="${escapeHtml(s.port)}"${sel}>${escapeHtml(s.port)}${s.device ? " (" + escapeHtml(s.device) + ")" : ""}</option>`);
-    });
-    if (selectedValue && !matched) {
-      opts.push(`<option value="${escapeHtml(selectedValue)}" selected>${escapeHtml(selectedValue)} (Manual / Offline)</option>`);
-    }
-    return opts.join("");
-  }
-
-  function renderMappings() {
-    if (!state.config) return;
-    const tb = state.config.tcp_bridge;
-    $("#cfg-tcp-enabled").checked = Boolean(tb.enabled);
-    $("#cfg-tcp-bind").value = tb.bind || "0.0.0.0";
-    $("#cfg-tcp-idle").value = tb.idle_timeout_ms || 2000;
-
-    const statusByPort = new Map(state.tcpStatuses.map((s) => [s.port, s]));
-    const tbody = $("#tbody-mappings");
-    const mappings = tb.mappings || [];
-
-    if (!mappings.length) {
-      tbody.innerHTML = `<tr><td colspan="6" class="empty">Belum ada mapping port TCP. Klik "+ Tambah Port" atau "+ Map TCP" dari printer di atas.</td></tr>`;
-      return;
-    }
-
-    tbody.innerHTML = mappings
-      .map((m, idx) => {
-        const live = statusByPort.get(Number(m.port));
-        let statusHtml = `<span class="pill pill-neutral">Belum Disimpan</span>`;
-        if (live) {
-          if (live.listening) {
-            statusHtml = `<span class="pill pill-green">Listening</span>`;
-          } else if (live.error) {
-            statusHtml = `<span class="pill pill-red" title="${escapeHtml(live.error)}">Error</span>`;
-          } else {
-            statusHtml = `<span class="pill pill-neutral">Nonaktif</span>`;
-          }
+      row.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          toggleOpen();
         }
-        return `
-          <tr data-map-idx="${idx}">
-            <td><input type="number" class="input input-sm map-port" min="1" max="65535" value="${Number(m.port) || 9100}" /></td>
-            <td>
-              <select class="input input-sm map-printer">
-                ${buildPrinterSelectOptions(m.printer || "", true)}
-              </select>
-            </td>
-            <td><input type="text" class="input input-sm map-label" value="${escapeHtml(m.label || "")}" placeholder="Mis. Loket Dot-Matrix" /></td>
-            <td><input type="checkbox" class="map-enabled" ${m.enabled ? "checked" : ""} /></td>
-            <td>${statusHtml}</td>
-            <td><button type="button" class="btn btn-danger-outline btn-sm map-del">Hapus</button></td>
-          </tr>`;
-      })
-      .join("");
-
-    tbody.querySelectorAll(".map-del").forEach((btn, idx) => {
-      btn.addEventListener("click", () => {
-        syncMappingsFromDOM();
-        state.config.tcp_bridge.mappings.splice(idx, 1);
-        renderMappings();
       });
-    });
-  }
-
-  function syncMappingsFromDOM() {
-    const rows = $$("#tbody-mappings tr[data-map-idx]");
-    state.config.tcp_bridge.enabled = $("#cfg-tcp-enabled").checked;
-    state.config.tcp_bridge.bind = $("#cfg-tcp-bind").value.trim() || "0.0.0.0";
-    state.config.tcp_bridge.idle_timeout_ms = Number($("#cfg-tcp-idle").value) || 2000;
-    state.config.tcp_bridge.mappings = rows.map((tr) => ({
-      port: Number(tr.querySelector(".map-port").value) || 9100,
-      printer: tr.querySelector(".map-printer").value.trim(),
-      label: tr.querySelector(".map-label").value.trim(),
-      enabled: tr.querySelector(".map-enabled").checked,
-    }));
-  }
-
-  function addMappingRow(printerName = "") {
-    if (!state.config) return;
-    syncMappingsFromDOM();
-    const used = new Set((state.config.tcp_bridge.mappings || []).map((m) => Number(m.port)));
-    let nextPort = 9100;
-    while (used.has(nextPort)) nextPort++;
-    state.config.tcp_bridge.mappings.push({
-      port: nextPort,
-      printer: printerName,
-      label: "",
-      enabled: true,
-    });
-    renderMappings();
-    toast(`Port ${nextPort} ditambahkan. Pilih printer lalu klik "Simpan & Terapkan Mapping".`, "info");
-  }
-
-  // --- TAB 2: API PROFILES & SETTINGS ---
-  function renderAPISettings() {
-    if (!state.config) return;
-    const profiles = state.config.http_api.profiles || [];
-    const tbody = $("#tbody-profiles");
-
-    tbody.innerHTML = profiles
-      .map((p, idx) => {
-        const tt = p.target_type || "spooler";
-        let targetFieldHtml = "";
-        if (tt === "spooler") {
-          targetFieldHtml = `<select class="input input-sm prof-target">${buildPrinterSelectOptions(p.target || "", false)}</select>`;
-        } else if (tt === "serial") {
-          targetFieldHtml = `<select class="input input-sm prof-target">${buildSerialSelectOptions(p.target || "")}</select>`;
-        } else {
-          targetFieldHtml = `<input type="text" class="input input-sm prof-target" value="${escapeHtml(p.target || "")}" placeholder="Contoh: 192.168.1.12:9100" />`;
-        }
-
-        const isCore = p.alias === "default";
-        return `
-          <tr data-prof-idx="${idx}">
-            <td><input type="text" class="input input-sm prof-alias" value="${escapeHtml(p.alias)}" ${isCore ? "readonly" : ""} placeholder="mis. label" /></td>
-            <td>
-              <select class="input input-sm prof-tt">
-                <option value="spooler" ${tt === "spooler" ? "selected" : ""}>OS Spooler RAW</option>
-                <option value="serial" ${tt === "serial" ? "selected" : ""}>Serial / BT COM</option>
-                <option value="tcp" ${tt === "tcp" ? "selected" : ""}>LAN TCP Relay</option>
-              </select>
-            </td>
-            <td>${targetFieldHtml}</td>
-            <td>
-              <select class="input input-sm prof-proto">
-                <option value="RAW" ${p.protocol === "RAW" ? "selected" : ""}>RAW</option>
-                <option value="ZPL" ${p.protocol === "ZPL" ? "selected" : ""}>ZPL</option>
-                <option value="TSPL" ${p.protocol === "TSPL" ? "selected" : ""}>TSPL</option>
-                <option value="ESCPOS" ${p.protocol === "ESCPOS" ? "selected" : ""}>ESC/POS</option>
-                <option value="ESCP" ${p.protocol === "ESCP" ? "selected" : ""}>ESC/P</option>
-              </select>
-            </td>
-            <td>
-              <div class="inline-controls">
-                <button type="button" class="btn btn-secondary btn-sm prof-test">Test</button>
-                ${isCore ? "" : `<button type="button" class="btn btn-danger-outline btn-sm prof-del">Hapus</button>`}
-              </div>
-            </td>
-          </tr>`;
-      })
-      .join("");
-
-    tbody.querySelectorAll("tr[data-prof-idx]").forEach((tr, idx) => {
-      tr.querySelector(".prof-tt").addEventListener("change", () => {
-        syncProfilesFromDOM();
-        state.config.http_api.profiles[idx].target = "";
-        renderAPISettings();
+      toggleBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        toggleOpen();
       });
-      const delBtn = tr.querySelector(".prof-del");
-      if (delBtn) {
-        delBtn.addEventListener("click", () => {
-          syncProfilesFromDOM();
-          state.config.http_api.profiles.splice(idx, 1);
-          renderAPISettings();
+
+      // Live TCP IP:Port preview + copy
+      const portInput = acc.querySelector(".acc-tcp-port");
+      const tcpPreview = acc.querySelector(".acc-tcp-preview");
+      const copyTcpBtn = acc.querySelector(".acc-copy-tcp");
+      if (portInput && tcpPreview) {
+        portInput.addEventListener("input", () => {
+          tcpPreview.textContent = `${primaryIP()}:${portInput.value || 9100}`;
         });
       }
-      tr.querySelector(".prof-test").addEventListener("click", () => {
-        syncProfilesFromDOM();
-        const prof = state.config.http_api.profiles[idx];
-        if (!prof.target) {
-          toast(`Pilih target printer dulu untuk alias "${prof.alias}".`, "err");
+      if (copyTcpBtn && tcpPreview) {
+        copyTcpBtn.addEventListener("click", () => {
+          copyText(tcpPreview.textContent, `Alamat ${tcpPreview.textContent} disalin.`);
+        });
+      }
+
+      // Live API alias custom toggle & JS copy
+      const aliasSel = acc.querySelector(".acc-api-alias");
+      const customWrap = acc.querySelector(".acc-custom-alias-wrap");
+      const customInp = acc.querySelector(".acc-custom-alias");
+      const protoSel = acc.querySelector(".acc-api-proto");
+      const apiPreview = acc.querySelector(".acc-api-target-preview");
+
+      const currentAliasValue = () => {
+        if (aliasSel.value === "__custom__") {
+          return (customInp.value || "").trim().toLowerCase().replace(/\s+/g, "_");
+        }
+        return aliasSel.value;
+      };
+
+      const refreshApiPreview = () => {
+        const a = currentAliasValue();
+        apiPreview.textContent = a || target;
+      };
+
+      aliasSel.addEventListener("change", () => {
+        customWrap.style.display = aliasSel.value === "__custom__" ? "" : "none";
+        refreshApiPreview();
+      });
+      customInp.addEventListener("input", refreshApiPreview);
+
+      acc.querySelector(".acc-copy-js").addEventListener("click", () => {
+        const snippet = buildJSSnippetForItem(targetType, target, currentAliasValue(), protoSel.value);
+        copyText(snippet, "Contoh kode JavaScript Web LIS disalin ke clipboard.");
+      });
+
+      // Remove LAN Relay button
+      const remRelayBtn = acc.querySelector(".btn-remove-relay");
+      if (remRelayBtn) {
+        remRelayBtn.addEventListener("click", async () => {
+          const next = structuredClone(state.config);
+          next.http_api.profiles = (next.http_api.profiles || []).filter(
+            (p) => !((p.target_type || "") === "tcp" && (p.target || "").toLowerCase() === target.toLowerCase())
+          );
+          state.openKeys.delete(key);
+          await persistConfig(next, `Printer LAN Relay ${target} dihapus.`);
+        });
+      }
+
+      // Save this printer's TCP + API config in one click
+      acc.querySelector(".acc-save-btn").addEventListener("click", async () => {
+        const next = structuredClone(state.config);
+
+        // 1. Update TCP Mapping (for spooler & serial)
+        if (targetType !== "tcp") {
+          const tcpCheck = acc.querySelector(".acc-tcp-enabled");
+          const tcpPort = Number(acc.querySelector(".acc-tcp-port").value) || 9100;
+          const tcpLabel = acc.querySelector(".acc-tcp-label").value.trim();
+          const mapTarget = targetType === "serial" ? `serial:${target}` : target;
+
+          next.tcp_bridge.mappings = (next.tcp_bridge.mappings || []).filter(
+            (m) => m.printer.toLowerCase() !== mapTarget.toLowerCase()
+          );
+          if (tcpCheck.checked) {
+            next.tcp_bridge.enabled = true;
+            next.tcp_bridge.mappings.push({
+              port: tcpPort,
+              printer: mapTarget,
+              label: tcpLabel,
+              enabled: true,
+            });
+          }
+        }
+
+        // 2. Update API Alias Profile
+        const selectedAlias = currentAliasValue();
+        const selectedProto = protoSel.value || "RAW";
+        if (aliasSel.value === "__custom__" && !selectedAlias) {
+          toast("Isi nama Custom Alias terlebih dahulu.", "err");
           return;
         }
-        runTestPrint(prof.target_type, prof.target, prof.protocol || "RAW");
+
+        // Remove existing profile assignments currently pointing to THIS printer
+        let profiles = (next.http_api.profiles || []).filter((p) => {
+          const sameTarget =
+            (p.target_type || "spooler").toLowerCase() === targetType.toLowerCase() &&
+            (p.target || "").toLowerCase() === target.toLowerCase();
+          if (!sameTarget) return true;
+          // Keep standard empty slots cleanly if removed
+          if (STANDARD_ALIASES.includes(p.alias)) {
+            p.target = "";
+            return true;
+          }
+          return false;
+        });
+
+        if (selectedAlias) {
+          const existingIdx = profiles.findIndex((p) => p.alias.toLowerCase() === selectedAlias.toLowerCase());
+          const updatedProf = {
+            alias: selectedAlias,
+            target_type: targetType,
+            target,
+            protocol: selectedProto,
+          };
+          if (existingIdx >= 0) {
+            profiles[existingIdx] = updatedProf;
+          } else {
+            profiles.push(updatedProf);
+          }
+        }
+        next.http_api.profiles = profiles;
+
+        await persistConfig(next, `Pengaturan "${target}" berhasil disimpan & diterapkan.`);
       });
     });
+  }
 
+  // --- Advanced Settings Accordion ---
+  function renderAdvancedSettings() {
+    if (!state.config) return;
     $("#cfg-http-bind").value = state.config.http_api.bind || "127.0.0.1";
     $("#cfg-http-port").value = state.config.http_api.port || 9191;
     $("#cfg-http-apikey").value = state.config.http_api.api_key || "";
+    $("#cfg-tcp-bind").value = state.config.tcp_bridge.bind || "0.0.0.0";
+    $("#cfg-tcp-idle").value = state.config.tcp_bridge.idle_timeout_ms || 2000;
+    $("#cfg-tcp-enabled").checked = Boolean(state.config.tcp_bridge.enabled);
 
     const origins = state.config.http_api.cors_allowed_origins || [];
-    const modeBadge = $("#cors-mode-badge");
+    const badge = $("#cors-mode-badge");
     if (!origins.length) {
-      modeBadge.className = "pill pill-green";
-      modeBadge.textContent = "Mode Bebas (Semua Origin Cetak)";
+      badge.className = "pill pill-green";
+      badge.textContent = "CORS Bebas (Semua Origin Cetak)";
     } else {
-      modeBadge.className = "pill pill-blue";
-      modeBadge.textContent = `Dibatasi (${origins.length} Origin)`;
+      badge.className = "pill pill-blue";
+      badge.textContent = `CORS Dibatasi (${origins.length} Origin)`;
     }
 
-    const tbodyOrigins = $("#tbody-origins");
+    const tbody = $("#tbody-origins");
     if (!origins.length) {
-      tbodyOrigins.innerHTML = `<tr><td colspan="2" class="empty">Kosong — semua domain Web LIS diizinkan mengirim cetak (tanpa perlu setup CORS).</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="2" class="empty" style="padding:10px;">Kosong — semua domain Web LIS diizinkan cetak.</td></tr>`;
     } else {
-      tbodyOrigins.innerHTML = origins
+      tbody.innerHTML = origins
         .map(
           (val, idx) => `
           <tr>
             <td><code>${escapeHtml(val)}</code></td>
-            <td><button type="button" class="btn btn-danger-outline btn-sm" data-del-origin="${idx}">Hapus</button></td>
+            <td style="width:76px;text-align:right;"><button type="button" class="btn btn-danger-outline btn-xs" data-del-origin="${idx}">Hapus</button></td>
           </tr>`
         )
         .join("");
 
-      tbodyOrigins.querySelectorAll("[data-del-origin]").forEach((btn) => {
+      tbody.querySelectorAll("[data-del-origin]").forEach((btn) => {
         btn.addEventListener("click", () => {
           state.config.http_api.cors_allowed_origins.splice(Number(btn.dataset.delOrigin), 1);
-          renderAPISettings();
+          renderAdvancedSettings();
         });
       });
     }
-  }
-
-  function syncProfilesFromDOM() {
-    const rows = $$("#tbody-profiles tr[data-prof-idx]");
-    state.config.http_api.profiles = rows.map((tr) => ({
-      alias: tr.querySelector(".prof-alias").value.trim().toLowerCase(),
-      target_type: tr.querySelector(".prof-tt").value,
-      target: tr.querySelector(".prof-target").value.trim(),
-      protocol: tr.querySelector(".prof-proto").value,
-    }));
   }
 
   function updateTesterDatalist() {
@@ -581,11 +782,9 @@
       dl.innerHTML = profiles
         .map((p) => `<option value="${escapeHtml(p.alias)}">${escapeHtml(p.alias)}${p.target ? " -> " + escapeHtml(p.target) : " (belum diatur)"}</option>`)
         .join("");
-      if (!$("#api-target").value) {
-        $("#api-target").value = "label";
-      }
     } else if (tt === "spooler") {
-      dl.innerHTML = visiblePrinters().map((p) => `<option value="${escapeHtml(p.name)}"></option>`).join("");
+      const list = state.showVirtual ? state.printers : state.printers.filter((p) => !p.is_virtual);
+      dl.innerHTML = list.map((p) => `<option value="${escapeHtml(p.name)}"></option>`).join("");
     } else if (tt === "serial") {
       dl.innerHTML = state.serialPorts.map((s) => `<option value="${escapeHtml(s.port)}"></option>`).join("");
     } else {
@@ -593,57 +792,22 @@
     }
   }
 
-  function renderSnippet() {
-    const port = state.config?.http_api?.port || 9191;
-    const apiKey = state.config?.http_api?.api_key || "";
-    const keyHeader = apiKey ? `\n    "X-API-Key": "${apiKey}",` : "";
-
-    $("#lis-snippet").textContent = `// Panggil langsung dari Web LIS di balik Cloudflare HTTPS (tanpa QZ Tray)
-// Gunakan alias profil ("label", "struk", "dokumen", atau kosong = "default")
-// agar kode Web LIS sama di semua PC walau nama printer Windows berbeda!
-async function cetakLabelLIS(zplText) {
-  const res = await fetch("http://127.0.0.1:${port}/api/print/raw", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",${keyHeader}
-    },
-    body: JSON.stringify({
-      target: "label",     // Alias dari Tab Pengaturan API (atau nama printer langsung)
-      protocol: "ZPL",     // "ZPL" | "TSPL" | "ESCPOS" | "ESCP" | "RAW"
-      encoding: "text",    // "text" | "base64" | "hex"
-      copies: 1,
-      data: zplText,
-    }),
-  });
-  const json = await res.json();
-  if (!res.ok || !json.ok) throw new Error(json.error || "Gagal cetak");
-  return json.result;
-}`;
-  }
-
-  // --- Actions ---
-  async function saveConfig() {
-    if (!state.config) return;
-    syncMappingsFromDOM();
-    syncProfilesFromDOM();
-    state.config.http_api.bind = $("#cfg-http-bind").value;
-    state.config.http_api.port = Number($("#cfg-http-port").value) || 9191;
-    state.config.http_api.api_key = $("#cfg-http-apikey").value.trim();
-
+  // --- Shared Persistence & Actions ---
+  async function persistConfig(nextConfig, successMsg) {
     try {
       const res = await api("/api/config", {
         method: "PUT",
-        body: JSON.stringify(state.config),
+        body: JSON.stringify(nextConfig),
       });
       state.config = res.config;
       state.tcpStatuses = res.tcp_mappings || [];
-      toast(res.message || "Konfigurasi disimpan.", "ok");
+      toast(successMsg || res.message || "Konfigurasi disimpan.", "ok");
       if (res.need_app_restart) {
         toast("Bind/Port HTTP API berubah — restart aplikasi dari System Tray agar aktif.", "info");
       }
       await loadAll();
     } catch (err) {
-      toast(`Gagal menyimpan konfigurasi: ${err.message}`, "err");
+      toast(`Gagal menyimpan: ${err.message}`, "err");
     }
   }
 
@@ -682,6 +846,7 @@ async function cetakLabelLIS(zplText) {
     try {
       const res = await api("/api/logs?limit=200");
       const logs = res.logs || [];
+      $("#badge-log-count").textContent = `${logs.length} entri`;
       const tbody = $("#tbody-logs");
       if (!logs.length) {
         tbody.innerHTML = `<tr><td colspan="8" class="empty">Belum ada aktivitas cetak.</td></tr>`;
@@ -711,8 +876,13 @@ async function cetakLabelLIS(zplText) {
     } catch (_) {}
   }
 
-  // --- Wire Events ---
+  // --- Wire Global Events ---
   function initEvents() {
+    $("#btn-ip-pill").addEventListener("click", () => {
+      const ip = primaryIP();
+      copyText(ip, `IP Komputer (${ip}) disalin ke clipboard.`);
+    });
+
     $("#btn-refresh-all").addEventListener("click", () => {
       loadAll();
       toast("Daftar printer & status diperbarui.", "info");
@@ -721,35 +891,49 @@ async function cetakLabelLIS(zplText) {
 
     $("#chk-show-virtual").addEventListener("change", (e) => {
       state.showVirtual = e.target.checked;
-      renderPrinters();
-      renderMappings();
-      renderAPISettings();
+      renderUnifiedPrinters();
       updateTesterDatalist();
     });
 
-    $("#btn-add-mapping").addEventListener("click", () => addMappingRow(""));
-    $("#btn-save-mappings").addEventListener("click", saveConfig);
-    $("#btn-save-api").addEventListener("click", saveConfig);
+    // Add LAN Relay modal
+    const relayModal = $("#modal-add-relay");
+    $("#btn-open-relay-modal").addEventListener("click", () => {
+      $("#relay-addr").value = "";
+      $("#relay-alias").value = "";
+      relayModal.showModal();
+    });
+    $("#btn-close-relay").addEventListener("click", () => relayModal.close());
+    relayModal.addEventListener("click", (e) => {
+      if (e.target === relayModal) relayModal.close();
+    });
+    $("#form-add-relay").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const addr = $("#relay-addr").value.trim();
+      const alias = $("#relay-alias").value.trim().toLowerCase().replace(/\s+/g, "_");
+      const proto = $("#relay-proto").value;
+      if (!addr || !alias || !state.config) return;
 
-    $("#btn-add-profile").addEventListener("click", () => {
-      if (!state.config) return;
-      syncProfilesFromDOM();
-      state.config.http_api.profiles.push({
-        alias: `printer${state.config.http_api.profiles.length + 1}`,
-        target_type: "spooler",
-        target: "",
-        protocol: "RAW",
-      });
-      renderAPISettings();
+      const next = structuredClone(state.config);
+      const profiles = next.http_api.profiles || [];
+      const idx = profiles.findIndex((p) => p.alias.toLowerCase() === alias);
+      const entry = { alias, target_type: "tcp", target: addr, protocol: proto };
+      if (idx >= 0) profiles[idx] = entry;
+      else profiles.push(entry);
+      next.http_api.profiles = profiles;
+
+      relayModal.close();
+      state.openKeys.add(`tcp::${addr}`);
+      await persistConfig(next, `LAN Relay ${addr} (alias: ${alias}) ditambahkan.`);
     });
 
+    // Advanced settings save
     $("#btn-add-origin").addEventListener("click", () => {
       const inp = $("#input-new-origin");
       const val = inp.value.trim().replace(/\/+$/, "");
       if (!val || !state.config) return;
       if (!state.config.http_api.cors_allowed_origins.includes(val)) {
         state.config.http_api.cors_allowed_origins.push(val);
-        renderAPISettings();
+        renderAdvancedSettings();
       }
       inp.value = "";
     });
@@ -760,7 +944,19 @@ async function cetakLabelLIS(zplText) {
       }
     });
 
-    // Version Scanner Modal
+    $("#btn-save-advanced").addEventListener("click", async () => {
+      if (!state.config) return;
+      const next = structuredClone(state.config);
+      next.http_api.bind = $("#cfg-http-bind").value;
+      next.http_api.port = Number($("#cfg-http-port").value) || 9191;
+      next.http_api.api_key = $("#cfg-http-apikey").value.trim();
+      next.tcp_bridge.bind = $("#cfg-tcp-bind").value.trim() || "0.0.0.0";
+      next.tcp_bridge.idle_timeout_ms = Number($("#cfg-tcp-idle").value) || 2000;
+      next.tcp_bridge.enabled = $("#cfg-tcp-enabled").checked;
+      await persistConfig(next, "Pengaturan lanjutan disimpan.");
+    });
+
+    // Version Scanner modal
     const verModal = $("#modal-version");
     $("#btn-version-pill").addEventListener("click", () => {
       renderVersionModal();
@@ -788,11 +984,26 @@ async function cetakLabelLIS(zplText) {
       }
     });
 
+    // Logs accordion
+    $("#acc-logs").addEventListener("toggle", (e) => {
+      if (e.target.open) loadLogs();
+    });
+    $("#btn-refresh-logs").addEventListener("click", loadLogs);
+    $("#btn-clear-logs").addEventListener("click", async () => {
+      try {
+        await api("/api/logs", { method: "DELETE" });
+        loadLogs();
+        toast("Tampilan log dibersihkan.", "info");
+      } catch (err) {
+        toast(`Gagal membersihkan log: ${err.message}`, "err");
+      }
+    });
+
+    // API payload tester
     $("#api-target-type").addEventListener("change", () => {
       $("#api-target").value = "";
       updateTesterDatalist();
     });
-
     $$("[data-preset]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const p = btn.dataset.preset;
@@ -832,7 +1043,7 @@ async function cetakLabelLIS(zplText) {
             data: $("#api-data").value,
           }),
         });
-        out.textContent = `Sukses: ${res.result.bytes} byte terkirim ke ${res.result.target} (${res.result.duration_ms} ms).`;
+        out.textContent = `Sukses: ${res.result.bytes} B terkirim ke ${res.result.target} (${res.result.duration_ms} ms).`;
         toast("Payload berhasil dikirim ke printer.", "ok");
         loadAll();
       } catch (err) {
@@ -841,34 +1052,13 @@ async function cetakLabelLIS(zplText) {
       }
     });
 
-    $("#btn-copy-snippet").addEventListener("click", async () => {
-      try {
-        await navigator.clipboard.writeText($("#lis-snippet").textContent);
-        toast("Contoh kode JavaScript disalin ke clipboard.", "ok");
-      } catch (_) {
-        toast("Gagal menyalin otomatis, silakan blok & salin manual.", "err");
-      }
-    });
-
-    $("#btn-refresh-logs").addEventListener("click", loadLogs);
-    $("#btn-clear-logs").addEventListener("click", async () => {
-      try {
-        await api("/api/logs", { method: "DELETE" });
-        loadLogs();
-        toast("Tampilan log dibersihkan.", "info");
-      } catch (err) {
-        toast(`Gagal membersihkan log: ${err.message}`, "err");
-      }
-    });
-
     setInterval(() => {
-      if (state.activeTab === "logs" && $("#chk-autolog").checked) {
+      if ($("#acc-logs").open && $("#chk-autolog").checked) {
         loadLogs();
       }
     }, 3000);
   }
 
-  initTabs();
   initEvents();
   loadAll();
 })();
