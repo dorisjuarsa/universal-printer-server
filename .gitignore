@@ -5,9 +5,10 @@ config.local.json
 logs/*
 !logs/.gitkeep
 
-# Build artifacts & binaries
-dist/
+# Build staging & local binaries (keep release .exe & .zip in dist/ for direct download)
+dist/win-stage/
 *.exe
+!dist/UniversalPrinterServer.exe
 universal-printer-server
 UniversalPrinterServer
 *.AppImage

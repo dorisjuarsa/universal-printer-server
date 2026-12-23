@@ -2,6 +2,13 @@
 
 Aplikasi portabel ringan (`UniversalPrinterServer.exe`, **Go + Embedded Web UI + System Tray**, tanpa .NET & tanpa Java) untuk menangani seluruh kebutuhan cetak kantor dan Web LIS/SIMRS:
 
+### Unduh Langsung (Windows 64-bit — `v1.0.2`)
+- **Executable langsung (7.8 MB):** [Download UniversalPrinterServer.exe](https://github.com/dorisjuarsa/universal-printer-server/raw/main/dist/UniversalPrinterServer.exe)
+- **Paket ZIP lengkap (3.3 MB — termasuk config & README):** [Download UniversalPrinterServer-v1.0.2-windows-amd64.zip](https://github.com/dorisjuarsa/universal-printer-server/raw/main/dist/UniversalPrinterServer-v1.0.2-windows-amd64.zip)
+- **Halaman Rilis GitHub:** [Releases](https://github.com/dorisjuarsa/universal-printer-server/releases)
+
+---
+
 1. **Sharing Printer Antar-PC Kantor Tanpa SMB 445 (RAW TCP `9100+`):**
    - Membuka port RAW TCP `9100`, `9101`, `9102`, ... (1 printer fisik = 1 port TCP) untuk printer USB **Dot-Matrix** (Epson LX-310, dll.), **Laser**, dan **Inkjet**.
    - Bebas error Windows File & Printer Sharing (`0x0000011b` / `0x00000709`), dilengkapi antrean mutex per printer agar cetak bersamaan tidak tumpang tindih. Pembatasan akses LAN ditangani langsung oleh Windows Firewall OS.
