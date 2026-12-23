@@ -26,8 +26,8 @@
       },
       {
         "alias": "dokumen",
-        "target_type": "tcp",
-        "target": "192.168.1.12:9101",
+        "target_type": "spooler",
+        "target": "HP LaserJet Pro",
         "protocol": "RAW"
       }
     ]

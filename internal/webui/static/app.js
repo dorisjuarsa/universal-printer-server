@@ -311,10 +311,11 @@
       });
     });
 
-    // 4. Saved API profiles (especially LAN TCP Relay or offline printers)
+    // 4. Saved API profiles pointing to currently offline local/serial printers
     (state.config?.http_api?.profiles || []).forEach((prof) => {
       if (!prof.target) return;
       const tt = (prof.target_type || "spooler").toLowerCase();
+      if (tt === "tcp") return;
       const key = `${tt}::${prof.target}`;
       if (seen.has(key.toLowerCase())) return;
       seen.add(key.toLowerCase());
@@ -322,13 +323,12 @@
         key,
         targetType: tt,
         target: prof.target,
-        displayName: tt === "tcp" ? `LAN Relay (${prof.target})` : prof.target,
-        portLabel: tt === "tcp" ? prof.target : "Tersimpan",
-        driver: tt === "tcp" ? "Forward via RAW TCP ke PC/Printer LAN" : "Tersimpan di config.local.json",
-        status: tt === "tcp" ? "LAN Relay" : "Offline",
-        online: tt === "tcp",
-        isRelay: tt === "tcp",
-        mapping: tt === "tcp" ? null : findTCPMappingFor(tt, prof.target),
+        displayName: prof.target,
+        portLabel: "Tersimpan",
+        driver: "Tersimpan di config.local.json",
+        status: "Offline",
+        online: false,
+        mapping: findTCPMappingFor(tt, prof.target),
         profiles: findAPIProfilesFor(tt, prof.target),
       });
     });
@@ -406,8 +406,6 @@
           } else {
             tcpBadge = `<span class="pill pill-amber">TCP :${mp.port}</span>`;
           }
-        } else if (item.isRelay) {
-          tcpBadge = `<span class="pill pill-indigo">LAN Relay</span>`;
         }
 
         const primaryProf = item.profiles[0] || null;
@@ -415,9 +413,7 @@
           ? `<span class="pill pill-blue">API: ${escapeHtml(item.profiles.map((p) => p.alias).join(", "))}</span>`
           : `<span class="pill pill-subtle">API: Nama Langsung</span>`;
 
-        const statusPill = item.isRelay
-          ? ""
-          : `<span class="pill ${item.online ? "pill-green" : "pill-amber"}">${escapeHtml(item.status)}</span>`;
+        const statusPill = `<span class="pill ${item.online ? "pill-green" : "pill-amber"}">${escapeHtml(item.status)}</span>`;
 
         const extraBadges = [
           item.isDefault ? `<span class="pill pill-blue">Default OS</span>` : "",
@@ -433,20 +429,7 @@
         const tcpPortVal = mp ? mp.port : nextFreeTCPPort();
         const tcpLabelVal = mp ? (mp.label || "") : "";
 
-        const tcpBoxHtml = item.isRelay
-          ? `
-            <div class="detail-box">
-              <div class="detail-box-title">
-                <span>Jalur LAN TCP Relay</span>
-                <span class="pill pill-indigo">Remote PC</span>
-              </div>
-              <p class="muted" style="margin:0;">Printer ini meneruskan data cetak dari API lokal <code>127.0.0.1</code> ke alamat LAN <code>${escapeHtml(item.target)}</code>.</p>
-              <div class="hint-box">
-                <span>Target Relay: <code>${escapeHtml(item.target)}</code></span>
-                <button type="button" class="btn btn-danger-outline btn-xs btn-remove-relay">Hapus Relay</button>
-              </div>
-            </div>`
-          : `
+        const tcpBoxHtml = `
             <div class="detail-box">
               <div class="detail-box-title">
                 <span>Sharing Kantor (RAW TCP 9100+)</span>
@@ -650,19 +633,6 @@
         copyText(snippet, "Contoh kode JavaScript Web LIS disalin ke clipboard.");
       });
 
-      // Remove LAN Relay button
-      const remRelayBtn = acc.querySelector(".btn-remove-relay");
-      if (remRelayBtn) {
-        remRelayBtn.addEventListener("click", async () => {
-          const next = structuredClone(state.config);
-          next.http_api.profiles = (next.http_api.profiles || []).filter(
-            (p) => !((p.target_type || "") === "tcp" && (p.target || "").toLowerCase() === target.toLowerCase())
-          );
-          state.openKeys.delete(key);
-          await persistConfig(next, `Printer LAN Relay ${target} dihapus.`);
-        });
-      }
-
       // Save this printer's TCP + API config in one click
       acc.querySelector(".acc-save-btn").addEventListener("click", async () => {
         const next = structuredClone(state.config);
@@ -785,10 +755,8 @@
     } else if (tt === "spooler") {
       const list = state.showVirtual ? state.printers : state.printers.filter((p) => !p.is_virtual);
       dl.innerHTML = list.map((p) => `<option value="${escapeHtml(p.name)}"></option>`).join("");
-    } else if (tt === "serial") {
-      dl.innerHTML = state.serialPorts.map((s) => `<option value="${escapeHtml(s.port)}"></option>`).join("");
     } else {
-      dl.innerHTML = `<option value="192.168.1.10:9100"></option>`;
+      dl.innerHTML = state.serialPorts.map((s) => `<option value="${escapeHtml(s.port)}"></option>`).join("");
     }
   }
 
@@ -893,37 +861,6 @@
       state.showVirtual = e.target.checked;
       renderUnifiedPrinters();
       updateTesterDatalist();
-    });
-
-    // Add LAN Relay modal
-    const relayModal = $("#modal-add-relay");
-    $("#btn-open-relay-modal").addEventListener("click", () => {
-      $("#relay-addr").value = "";
-      $("#relay-alias").value = "";
-      relayModal.showModal();
-    });
-    $("#btn-close-relay").addEventListener("click", () => relayModal.close());
-    relayModal.addEventListener("click", (e) => {
-      if (e.target === relayModal) relayModal.close();
-    });
-    $("#form-add-relay").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const addr = $("#relay-addr").value.trim();
-      const alias = $("#relay-alias").value.trim().toLowerCase().replace(/\s+/g, "_");
-      const proto = $("#relay-proto").value;
-      if (!addr || !alias || !state.config) return;
-
-      const next = structuredClone(state.config);
-      const profiles = next.http_api.profiles || [];
-      const idx = profiles.findIndex((p) => p.alias.toLowerCase() === alias);
-      const entry = { alias, target_type: "tcp", target: addr, protocol: proto };
-      if (idx >= 0) profiles[idx] = entry;
-      else profiles.push(entry);
-      next.http_api.profiles = profiles;
-
-      relayModal.close();
-      state.openKeys.add(`tcp::${addr}`);
-      await persistConfig(next, `LAN Relay ${addr} (alias: ${alias}) ditambahkan.`);
     });
 
     // Advanced settings save

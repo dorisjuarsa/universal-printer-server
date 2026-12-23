@@ -81,7 +81,6 @@
             <input id="chk-show-virtual" type="checkbox" />
             <span>Tampilkan printer virtual</span>
           </label>
-          <button id="btn-open-relay-modal" type="button" class="btn btn-secondary btn-sm">+ Tambah LAN Relay</button>
         </div>
       </div>
 
@@ -221,7 +220,6 @@
                     <option value="profile">Alias API (default, label, struk)</option>
                     <option value="spooler">OS Spooler RAW (Nama Printer)</option>
                     <option value="serial">Serial / Bluetooth COM</option>
-                    <option value="tcp">LAN TCP Relay (IP:9100)</option>
                   </select>
                 </div>
                 <div class="field">
@@ -270,46 +268,6 @@
       </div>
     </details>
   </main>
-
-  <!-- MODAL: TAMBAH PRINTER LAN RELAY -->
-  <dialog id="modal-add-relay" class="modal">
-    <form id="form-add-relay">
-      <div class="modal-head">
-        <h3>Tambah Printer LAN TCP Relay</h3>
-        <button id="btn-close-relay" type="button" class="btn btn-ghost btn-sm">Tutup</button>
-      </div>
-      <div class="modal-body">
-        <p class="muted" style="margin-top:0;margin-bottom:12px;">
-          Daftarkan printer yang tercolok di PC lain (mis. <code>192.168.1.12:9100</code>) sebagai alias API lokal agar Web LIS tetap memanggil <code>http://127.0.0.1:9191</code> tanpa Mixed Content.
-        </p>
-        <div class="form-stack-compact">
-          <div class="field">
-            <label for="relay-addr">Alamat IP:Port Printer LAN</label>
-            <input id="relay-addr" type="text" class="input" placeholder="Contoh: 192.168.1.12:9100" required />
-          </div>
-          <div class="form-grid-2">
-            <div class="field">
-              <label for="relay-alias">Alias API</label>
-              <input id="relay-alias" type="text" class="input" placeholder="Mis. dokumen, kasir, gudang" required />
-            </div>
-            <div class="field">
-              <label for="relay-proto">Protokol Default</label>
-              <select id="relay-proto" class="input">
-                <option value="RAW">RAW</option>
-                <option value="ZPL">ZPL</option>
-                <option value="TSPL">TSPL</option>
-                <option value="ESCPOS">ESC/POS</option>
-                <option value="ESCP">ESC/P</option>
-              </select>
-            </div>
-          </div>
-        </div>
-      </div>
-      <div class="modal-foot">
-        <button type="submit" class="btn btn-primary">Simpan Printer LAN Relay</button>
-      </div>
-    </form>
-  </dialog>
 
   <!-- MODAL: VERSION SCANNER -->
   <dialog id="modal-version" class="modal">

@@ -15,10 +15,9 @@ Aplikasi portabel ringan (`UniversalPrinterServer.exe`, **Go + Embedded Web UI +
 2. **Local HTTP JSON Print API (`http://127.0.0.1:9191`) — Pengganti QZ Tray untuk Web LIS di Balik Cloudflare (`HTTPS`):**
    - Mendukung header **CORS** (default zero-config: bebas cetak dari semua domain Web LIS, dengan proteksi ubah konfigurasi khusus dashboard lokal) & **Private Network Access (`Access-Control-Allow-Private-Network: true`)** + preflight `OPTIONS 204`.
    - **Profil / Alias Printer API (`default`, `label`, `struk`, `dokumen`):** Kode Web LIS di semua PC cukup mengirim `"target": "label"` (atau kosong untuk `default`), dan aplikasi lokal otomatis mengarahkan ke printer fisik yang terpasang di masing-masing PC!
-   - Mendukung semua protokol (**ZPL / Emulasi ZPL, TSPL / EPL, ESC/POS, ESC/P, PCL, RAW**) ke 3 jalur output:
+   - Mendukung semua protokol (**ZPL / Emulasi ZPL, TSPL / EPL, ESC/POS, ESC/P, PCL, RAW**) ke printer lokal:
      - `spooler`: OS Spooler RAW (`winspool.drv` di Windows, CUPS `lp -o raw` di Linux)
      - `serial`: Port Bluetooth / USB-Serial COM (`COM4`, dll.)
-     - `tcp`: **LAN Relay** (browser tetap panggil `http://127.0.0.1:9191`, aplikasi meneruskan via TCP `9100` ke PC/printer lain di LAN!)
 3. **Smart Screen Dashboard (1 Daftar Printer + Accordion):**
    - Tampilan **IP LAN Komputer** langsung di header atas (klik untuk salin) + alamat `IP:Port` siap pakai pada tiap printer yang di-share.
    - 1 daftar utama berisi seluruh printer fisik & Bluetooth COM (printer virtual seperti `OneNote`, `Microsoft Print to PDF`, `XPS`, `Fax` disembunyikan default + toggle opsional). Klik baris printer untuk membuka accordion pengaturan **Sharing TCP `9100+`** dan **Alias API Web LIS** sekaligus.
