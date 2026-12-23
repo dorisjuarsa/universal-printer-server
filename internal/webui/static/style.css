@@ -398,7 +398,7 @@ code {
 
 .adv-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+  grid-template-columns: 1fr;
   gap: 16px;
   padding: 16px 18px;
 }
@@ -406,10 +406,15 @@ code {
 .adv-panel {
   border: 1px solid var(--border);
   border-radius: 8px;
-  padding: 14px;
+  padding: 16px 18px;
   background: var(--surface-alt);
   display: flex;
   flex-direction: column;
+  gap: 12px;
+}
+
+.adv-panel .form-grid-2 {
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: 12px;
 }
 
