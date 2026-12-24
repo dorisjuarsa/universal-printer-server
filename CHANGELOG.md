@@ -2,6 +2,11 @@
 
 Semua perubahan penting pada **Universal Printer Server** dicatat di dokumen ini.
 
+## [v1.0.7] - 2026-12-24
+
+### Diperbaiki
+- **Skrip 1-Klik Connect untuk Nama Printer Berspasi:** Memperbaiki error Windows *"The arguments are invalid"* pada `rundll32 printui.dll,PrintUIEntry` saat mematikan Bidirectional Support untuk nama printer yang mengandung spasi (mis. `L3210 VBOX DORIS`), kini menggunakan argumen kutip ganda + `/q` dan fallback pembersihan bit `PRINTER_ATTRIBUTE_ENABLE_BIDI` di registry.
+
 ## [v1.0.6] - 2026-12-24
 
 ### Ditambahkan

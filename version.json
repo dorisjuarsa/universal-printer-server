@@ -1,15 +1,12 @@
 {
-  "version": "1.0.6",
+  "version": "1.0.7",
   "released_at": "2026-12-24",
   "repo_url": "https://github.com/dorisjuarsa/universal-printer-server",
   "download_url": "https://github.com/dorisjuarsa/universal-printer-server/releases",
   "changelog_url": "https://github.com/dorisjuarsa/universal-printer-server/blob/main/CHANGELOG.md",
   "exe_url": "https://github.com/dorisjuarsa/universal-printer-server/raw/main/dist/UniversalPrinterServer.exe",
-  "exe_sha256": "1c1ed7815514a52a420d3ccb03ba6cf8e21678fb7061f3557e749e2b664644f3",
+  "exe_sha256": "0ee760a4f3c83590b0e8d639eb3ddb96fc3357a76dba3c9590e208e0e93461e4",
   "highlights": [
-    "Portal Koneksi Printer LAN (default bind 0.0.0.0:9191): PC kawan di LAN cukup buka http://<IP_SERVER>:9191 lalu klik 1-Klik Connect (.bat auto-UAC) atau salin 1 baris PowerShell",
-    "Auto-Export Driver dari Windows DriverStore PC Server: jika PC kawan belum punya driver printer, skrip otomatis menarik paket driver .zip dari Server dan memasangnya via pnputil tanpa cari driver manual",
-    "Anti-Duplikat / Auto-Update Port: jika port/IP di Server berubah, jalankan ulang Connect (.bat) untuk langsung memperbarui port printer di PC kawan tanpa membuat printer ganda",
-    "Isolasi Keamanan Otomatis: akses dari IP LAN lain hanya melihat Portal Connect (Read-Only), sedangkan Dashboard Admin & semua API konfigurasi/update tetap terkunci khusus 127.0.0.1"
+    "Perbaikan bug 'The arguments are invalid' pada skrip 1-Klik Connect (.bat / PowerShell) ketika nama printer mengandung spasi (pengutipan ganda argumen PrintUIEntry + mode /q + fallback registry Bidirectional Off)"
   ]
 }

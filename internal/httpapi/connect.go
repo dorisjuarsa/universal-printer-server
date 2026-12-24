@@ -327,7 +327,16 @@ if ($existingPrinter) {
 # 4. Matikan Enable Bidirectional Support (wajib untuk Epson / Dot-Matrix RAW TCP)
 Write-Host "[4/4] Menonaktifkan Enable Bidirectional Support..." -ForegroundColor White
 try {
-    Start-Process -FilePath 'rundll32.exe' -ArgumentList @('printui.dll,PrintUIEntry', '/Xs', '/n', $DisplayName, 'attributes', '-EnableBidi') -Wait -NoNewWindow
+    $puiArgs = 'printui.dll,PrintUIEntry /q /Xs /n "' + $DisplayName + '" attributes -EnableBidi'
+    Start-Process -FilePath 'rundll32.exe' -ArgumentList $puiArgs -Wait -NoNewWindow
+    $regPath = "HKLM:\SYSTEM\CurrentControlSet\Control\Print\Printers\$DisplayName"
+    if (Test-Path $regPath) {
+        $curAttr = (Get-ItemProperty -Path $regPath -Name Attributes -ErrorAction SilentlyContinue).Attributes
+        if ($null -ne $curAttr) {
+            $newAttr = [int]$curAttr -band (-bnot 0x0800)
+            Set-ItemProperty -Path $regPath -Name Attributes -Value $newAttr -ErrorAction SilentlyContinue
+        }
+    }
     Write-Host "      Bidirectional Support dimatikan. OK" -ForegroundColor Green
 } catch {
     Write-Host "      [Info] Lewati pengaturan Bidirectional: $($_.Exception.Message)" -ForegroundColor Yellow

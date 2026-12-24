@@ -293,7 +293,7 @@ func TestLANConnectPortalAndLoopbackGuard(t *testing.T) {
 		t.Fatalf("expected 200 for .ps1, got %d: %s", recPS1.Code, recPS1.Body.String())
 	}
 	psBody := recPS1.Body.String()
-	for _, want := range []string{"192.168.18.101", "LAB ZEBRA", "Set-Printer", "-EnableBidi", "pnputil.exe"} {
+	for _, want := range []string{"192.168.18.101", "LAB ZEBRA", "Set-Printer", `'printui.dll,PrintUIEntry /q /Xs /n "' + $DisplayName + '" attributes -EnableBidi'`, "pnputil.exe"} {
 		if !strings.Contains(psBody, want) {
 			t.Errorf("generated .ps1 missing expected snippet %q", want)
 		}
