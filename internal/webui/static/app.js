@@ -10,6 +10,7 @@
     config: null,
     showVirtual: false,
     openKeys: new Set(),
+    guideTab: "windows",
   };
 
   const $ = (sel) => document.querySelector(sel);
@@ -167,7 +168,7 @@
   function renderVersionBadge() {
     const btn = $("#btn-version-pill");
     const v = state.version;
-    const cur = v?.current_version || state.health?.version || "1.0.2";
+    const cur = v?.current_version || state.health?.version || "1.0.3";
     if (!v || v.state === "checking") {
       btn.className = "pill pill-btn pill-neutral";
       btn.textContent = `v${cur} • Memindai...`;
@@ -844,6 +845,133 @@
     } catch (_) {}
   }
 
+  // --- Guide Modal Renderer ---
+  function renderGuideModal() {
+    const body = $("#guide-modal-body");
+    const ip = primaryIP();
+    const activePorts = state.health?.active_tcp_ports || [];
+    const samplePort = activePorts.length ? activePorts[0] : 9100;
+    const portsArg = activePorts.length ? activePorts.join(",") : "9100";
+    const apiPort = state.config?.http_api?.port || 9191;
+
+    $$(".guide-tab").forEach((b) => {
+      b.classList.toggle("active", b.dataset.guideTab === state.guideTab);
+    });
+
+    if (state.guideTab === "windows") {
+      const fwCmd = `New-NetFirewallRule -DisplayName "UniversalPrinterServer TCP" -Direction Inbound -Protocol TCP -LocalPort ${portsArg} -Action Allow`;
+      const testCmd = `Test-NetConnection ${ip} -Port ${samplePort}`;
+      const portSummary = activePorts.length
+        ? activePorts.map((p) => `<code>${escapeHtml(ip)}:${p}</code>`).join(", ")
+        : `<code>${escapeHtml(ip)}:9100</code> <span class="muted">(aktifkan Sharing TCP pada printer terlebih dahulu)</span>`;
+
+      body.innerHTML = `
+        <div class="guide-section">
+          <h4>1. Persiapan di PC Server Ini (${escapeHtml(ip)})</h4>
+          <ol class="guide-steps">
+            <li>Klik salah satu printer di daftar utama → centang <strong>Aktifkan Sharing TCP</strong> (port: ${portSummary}) → klik <strong>Simpan Perubahan</strong> hingga badge hijau <code>Aktif</code> muncul.</li>
+            <li>Izinkan port masuk di <strong>Windows Firewall</strong> (jalankan sekali di PowerShell <em>Run as Administrator</em>):</li>
+          </ol>
+          <div class="guide-cmd">
+            <pre>${escapeHtml(fwCmd)}</pre>
+            <button type="button" class="btn btn-secondary btn-xs" data-copy-cmd="${escapeHtml(fwCmd)}">Salin</button>
+          </div>
+        </div>
+
+        <div class="guide-section">
+          <h4>2. Pengaturan di PC Client / Kawan (Tanpa Install Aplikasi Ini)</h4>
+          <ol class="guide-steps">
+            <li><strong>Tes koneksi jaringan (opsional):</strong> Buka PowerShell di PC Client lalu jalankan perintah berikut dan pastikan muncul <code>TcpTestSucceeded : True</code>:
+              <div class="guide-cmd">
+                <pre>${escapeHtml(testCmd)}</pre>
+                <button type="button" class="btn btn-secondary btn-xs" data-copy-cmd="${escapeHtml(testCmd)}">Salin</button>
+              </div>
+            </li>
+            <li>Tekan <code>Win + R</code> → ketik <code>control printers</code> → Enter.</li>
+            <li>Klik <strong>Add a printer</strong> → pilih <strong>"The printer that I want isn't listed"</strong> → pilih <strong>"Add a local printer or network printer with manual settings"</strong> → <strong>Next</strong>.</li>
+            <li>Pilih <strong>Create a new port</strong> → Type: <code>Standard TCP/IP Port</code> → <strong>Next</strong>.</li>
+            <li>Isi <strong>Hostname or IP address</strong>: <code>${escapeHtml(ip)}</code>, lalu <strong>HAPUS centang</strong> <em>"Query the printer and automatically select the driver"</em> → <strong>Next</strong>.</li>
+            <li>Jika muncul <em>Additional port information required</em> → pilih <strong>Custom → Settings...</strong>:
+              <br/>• Protocol: <strong>Raw</strong> &nbsp;|&nbsp; Port Number: <code>${samplePort}</code> &nbsp;|&nbsp; <strong>HAPUS centang</strong> <code>SNMP Status Enabled</code> → <strong>OK → Next</strong>.
+            </li>
+            <li>Pilih driver printer yang sesuai (mis. <em>EPSON L3210 Series</em> / <em>EPSON LX-310</em>) → beri nama printer → <strong>Do not share this printer</strong> → <strong>Finish</strong>.</li>
+            <li><strong>Wajib (agar Epson/Dot-Matrix tidak macet):</strong> Klik kanan printer baru tersebut → <strong>Printer properties</strong> → tab <strong>Ports</strong> → <strong>HAPUS centang</strong> <code>Enable bidirectional support</code> → <strong>Apply → OK</strong> → coba <strong>Print Test Page</strong>.</li>
+          </ol>
+          <div class="guide-callout">
+            <strong>Tips Install Driver Tanpa Colok Kabel USB:</strong> Jika installer <code>.exe</code> driver (seperti Epson) memaksa colok USB, cukup klik kanan file installer <code>.exe</code> → <strong>Extract</strong> dengan 7-Zip/WinRAR. Lalu pada langkah ke-7 klik tombol <strong>Have Disk...</strong> → pilih file <code>.inf</code> di folder hasil ekstrak!
+          </div>
+        </div>
+      `;
+    } else if (state.guideTab === "weblis") {
+      const jsCode = `// Panggil langsung dari Web LIS di balik Cloudflare HTTPS (tanpa QZ Tray)
+async function cetakSilentLIS(dataCetak) {
+  const res = await fetch("http://127.0.0.1:${apiPort}/api/print/raw", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      target: "label",   // Alias dari accordion printer ("default", "label", "struk", "dokumen")
+      protocol: "ZPL",   // "ZPL" | "TSPL" | "ESCPOS" | "ESCP" | "RAW"
+      encoding: "text",  // "text" | "base64" | "hex"
+      copies: 1,
+      data: dataCetak,
+    }),
+  });
+  const json = await res.json();
+  if (!res.ok || !json.ok) throw new Error(json.error || "Gagal cetak");
+  return json.result;
+}`;
+      body.innerHTML = `
+        <div class="guide-section">
+          <h4>Silent Print dari Web LIS (Cloudflare HTTPS → <code>127.0.0.1:${apiPort}</code>)</h4>
+          <ol class="guide-steps">
+            <li>Jalankan <code>UniversalPrinterServer.exe</code> di PC yang tercolok printer label/struk.</li>
+            <li>Klik printer di daftar utama → pilih <strong>Alias API</strong> (mis. <code>label</code> untuk barcode atau <code>struk</code> untuk thermal) → klik <strong>Simpan Perubahan</strong>.</li>
+            <li>Panggil endpoint lokal <code>http://127.0.0.1:${apiPort}/api/print/raw</code> dari JavaScript Web LIS Anda (header CORS &amp; Private Network Access sudah aktif otomatis):</li>
+          </ol>
+          <div class="guide-cmd">
+            <pre>${escapeHtml(jsCode)}</pre>
+            <button type="button" class="btn btn-secondary btn-xs" data-copy-cmd="${escapeHtml(jsCode)}">Salin</button>
+          </div>
+          <div class="guide-callout">
+            <strong>Kelebihan Alias API:</strong> Kode Web LIS di semua PC cukup mengirim <code>"target": "label"</code> (atau kosong untuk <code>default</code>) tanpa perlu hardcode nama printer Windows yang berbeda-beda di tiap komputer.
+          </div>
+        </div>
+      `;
+    } else {
+      const phpCode = `<?php
+// Cetak RAW (ZPL / TSPL / ESC-POS) langsung dari Backend Laravel ke PC Printer LAN
+$host = '${ip}';
+$port = ${samplePort};
+$payload = "^XA^FO40,30^BCN,70,Y,N,N^FDLAB-20260001^FS^XZ\\r\\n";
+
+$fp = @fsockopen($host, $port, $errno, $errstr, 3);
+if (!$fp) {
+    throw new \\RuntimeException("Gagal terhubung ke printer ($host:$port): $errstr");
+}
+fwrite($fp, $payload);
+fclose($fp);`;
+      body.innerHTML = `
+        <div class="guide-section">
+          <h4>Cetak Langsung dari Backend PHP / Laravel ke TCP <code>${escapeHtml(ip)}:${samplePort}</code></h4>
+          <p class="muted" style="margin-top:0;">Jika server Laravel Anda berada di jaringan LAN yang sama (mis. di balik Cloudflare Tunnel), backend PHP dapat mengirim data ZPL / ESC-POS langsung ke port TCP <code>${samplePort}</code> tanpa perlu lewat browser maupun menginstal aplikasi ini di PC petugas lain.</p>
+          <div class="guide-cmd">
+            <pre>${escapeHtml(phpCode)}</pre>
+            <button type="button" class="btn btn-secondary btn-xs" data-copy-cmd="${escapeHtml(phpCode)}">Salin</button>
+          </div>
+          <div class="guide-callout">
+            <strong>Catatan:</strong> Pastikan <strong>Sharing Kantor (TCP ${samplePort})</strong> pada printer tujuan sudah aktif dan Windows Firewall di PC ini mengizinkan port TCP <code>${samplePort}</code>.
+          </div>
+        </div>
+      `;
+    }
+
+    body.querySelectorAll("[data-copy-cmd]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        copyText(btn.dataset.copyCmd, "Perintah / kode disalin ke clipboard.");
+      });
+    });
+  }
+
   // --- Wire Global Events ---
   function initEvents() {
     $("#btn-ip-pill").addEventListener("click", () => {
@@ -891,6 +1019,24 @@
       next.tcp_bridge.idle_timeout_ms = Number($("#cfg-tcp-idle").value) || 2000;
       next.tcp_bridge.enabled = $("#cfg-tcp-enabled").checked;
       await persistConfig(next, "Pengaturan lanjutan disimpan.");
+    });
+
+    // Guide Modal
+    const guideModal = $("#modal-guide");
+    $("#btn-open-guide").addEventListener("click", () => {
+      renderGuideModal();
+      guideModal.showModal();
+    });
+    $("#btn-close-guide").addEventListener("click", () => guideModal.close());
+    $("#btn-close-guide-foot").addEventListener("click", () => guideModal.close());
+    guideModal.addEventListener("click", (e) => {
+      if (e.target === guideModal) guideModal.close();
+    });
+    $$(".guide-tab").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.guideTab = btn.dataset.guideTab;
+        renderGuideModal();
+      });
     });
 
     // Version Scanner modal

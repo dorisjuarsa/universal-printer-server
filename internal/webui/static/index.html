@@ -24,7 +24,7 @@
               IP LAN: ...
             </button>
             <button id="btn-version-pill" type="button" class="pill pill-btn pill-neutral" title="Klik untuk melihat detail versi &amp; cek pembaruan">
-              v1.0.2 • Memindai...
+              v1.0.3 • Memindai...
             </button>
             <span id="badge-os" class="pill pill-blue">...</span>
           </div>
@@ -33,6 +33,7 @@
       </div>
 
       <div class="topbar-actions">
+        <button id="btn-open-guide" type="button" class="btn btn-secondary">Panduan</button>
         <button id="btn-refresh-all" type="button" class="btn btn-secondary">Muat Ulang</button>
         <button id="btn-restart-bridge" type="button" class="btn btn-primary">Restart Print Bridge</button>
       </div>
@@ -268,6 +269,23 @@
       </div>
     </details>
   </main>
+
+  <!-- MODAL: PANDUAN KONEKSI -->
+  <dialog id="modal-guide" class="modal modal-lg">
+    <div class="modal-head">
+      <h3>Panduan Koneksi &amp; Integrasi</h3>
+      <button id="btn-close-guide" type="button" class="btn btn-ghost btn-sm">Tutup</button>
+    </div>
+    <div class="guide-tabs" role="tablist">
+      <button type="button" class="guide-tab active" data-guide-tab="windows">PC Client Windows (TCP 9100+)</button>
+      <button type="button" class="guide-tab" data-guide-tab="weblis">Web LIS (Cloudflare HTTPS)</button>
+      <button type="button" class="guide-tab" data-guide-tab="laravel">Backend PHP / Laravel</button>
+    </div>
+    <div id="guide-modal-body" class="modal-body guide-body"></div>
+    <div class="modal-foot">
+      <button id="btn-close-guide-foot" type="button" class="btn btn-primary">Mengerti</button>
+    </div>
+  </dialog>
 
   <!-- MODAL: VERSION SCANNER -->
   <dialog id="modal-version" class="modal">

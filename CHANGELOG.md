@@ -2,6 +2,15 @@
 
 Semua perubahan penting pada **Universal Printer Server** dicatat di dokumen ini.
 
+## [v1.0.3] - 2026-12-24
+
+### Ditambahkan
+- **Menu Panduan Koneksi di Header Dashboard:** Modal panduan interaktif dengan 3 tab (*PC Client Windows TCP 9100+*, *Web LIS Cloudflare HTTPS*, dan *Backend PHP Laravel*), di mana IP LAN komputer & Port TCP aktif otomatis terisi dinamis lengkap dengan tombol **Salin** perintah Firewall, `Test-NetConnection`, dan tips pasang driver tanpa colok USB (`Have Disk...`).
+
+### Diubah
+- **Panel Pengaturan Lanjutan Full-Width:** Card *Server HTTP API & TCP Bridge* dan *Uji Kirim Payload Custom* kini tersusun atas-bawah selebar penuh agar lebih lega dibaca.
+- **UI Murni Fokus PC Server Printer:** Tombol & modal LAN Relay dihapus dari UI agar tampilan tetap ringkas untuk PC yang tercolok printer fisik.
+
 ## [v1.0.2] - 2026-12-23
 
 ### Diubah & Ditingkatkan

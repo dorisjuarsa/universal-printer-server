@@ -1,12 +1,13 @@
 {
-  "version": "1.0.2",
-  "released_at": "2026-12-23",
+  "version": "1.0.3",
+  "released_at": "2026-12-24",
   "repo_url": "https://github.com/dorisjuarsa/universal-printer-server",
   "download_url": "https://github.com/dorisjuarsa/universal-printer-server/releases",
   "changelog_url": "https://github.com/dorisjuarsa/universal-printer-server/blob/main/CHANGELOG.md",
   "highlights": [
-    "Smart Screen 1 Daftar Printer Terpadu + List Accordion (atur Sharing TCP 9100+ dan Alias API langsung di tiap printer tanpa pindah tab)",
-    "Tampilan IP LAN Komputer di Header (klik untuk salin) + panduan alamat IP:Port otomatis pada panel Sharing TCP",
-    "Panel Accordion terpisah yang ringkas untuk Audit Log Cetak Real-Time serta Pengaturan Lanjutan & Uji Payload API"
+    "Menu Panduan Koneksi terintegrasi di header dashboard (IP LAN & Port TCP otomatis terisi dinamis)",
+    "Panduan lengkap PC Client Windows (Standard TCP/IP Port, install driver tanpa colok USB via Have Disk, matikan SNMP & Bidirectional, tombol salin perintah Firewall & Test-NetConnection)",
+    "Panduan integrasi Web LIS (JavaScript Cloudflare HTTPS) dan cetak langsung dari Backend PHP Laravel via socket TCP 9100+",
+    "Pembersihan UI: panel Pengaturan Lanjutan full-width & fokus murni pada printer yang terpasang di PC server"
   ]
 }
