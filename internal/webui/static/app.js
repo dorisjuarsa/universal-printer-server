@@ -168,7 +168,7 @@
   function renderVersionBadge() {
     const btn = $("#btn-version-pill");
     const v = state.version;
-    const cur = v?.current_version || state.health?.version || "1.0.4";
+    const cur = v?.current_version || state.health?.version || "1.0.5";
     if (!v || v.state === "checking") {
       btn.className = "pill pill-btn pill-neutral";
       btn.textContent = `v${cur} • Memindai...`;
@@ -190,11 +190,20 @@
     const v = state.version;
     const body = $("#version-modal-body");
     const dlLink = $("#link-download-release");
+    const applyBtn = $("#btn-apply-update");
     if (!v) {
       body.innerHTML = `<p class="muted">Status versi belum tersedia.</p>`;
+      applyBtn.style.display = "none";
       return;
     }
     dlLink.href = v.download_url || "https://github.com/dorisjuarsa/universal-printer-server/releases";
+
+    const canSelfUpdate = v.state === "update_available" && (state.health?.os === "windows");
+    applyBtn.style.display = canSelfUpdate ? "" : "none";
+    if (canSelfUpdate) {
+      applyBtn.textContent = `Update Sekarang (v${v.latest_version})`;
+      applyBtn.disabled = false;
+    }
 
     let badge = `<span class="pill pill-neutral">Offline</span>`;
     if (v.state === "latest") badge = `<span class="pill pill-green">Sudah Terbaru</span>`;
@@ -979,8 +988,16 @@ fclose($fp);`;
       copyText(ip, `IP Komputer (${ip}) disalin ke clipboard.`);
     });
 
-    $("#btn-refresh-all").addEventListener("click", () => {
-      loadAll();
+    $("#btn-refresh-all").addEventListener("click", async () => {
+      await loadAll();
+      api("/api/version/check", { method: "POST" })
+        .then((res) => {
+          if (res.version) {
+            state.version = res.version;
+            renderVersionBadge();
+          }
+        })
+        .catch(() => {});
       toast("Daftar printer & status diperbarui.", "info");
     });
     $("#btn-restart-bridge").addEventListener("click", restartBridge);
@@ -1064,6 +1081,40 @@ fclose($fp);`;
       } finally {
         btn.disabled = false;
         btn.textContent = "Pindai Ulang Sekarang";
+      }
+    });
+
+    $("#btn-apply-update").addEventListener("click", async () => {
+      const targetVer = state.version?.latest_version || "terbaru";
+      if (!confirm(`Unduh dan pasang pembaruan ke v${targetVer} sekarang?\n\nAplikasi akan restart otomatis sebentar (~2 detik) dan pengaturan config.local.json Anda tetap aman.`)) {
+        return;
+      }
+      const btn = $("#btn-apply-update");
+      btn.disabled = true;
+      btn.textContent = "Mengunduh & Memverifikasi SHA-256...";
+      try {
+        const res = await api("/api/version/apply", { method: "POST" });
+        toast(res.message || "Update berhasil — aplikasi sedang restart...", "ok");
+        if (res.updated) {
+          btn.textContent = "Restarting aplikasi...";
+          const pollRestart = setInterval(async () => {
+            try {
+              const h = await api("/api/health");
+              if (h && h.ok) {
+                clearInterval(pollRestart);
+                location.reload();
+              }
+            } catch (_) {}
+          }, 1500);
+          setTimeout(() => {
+            clearInterval(pollRestart);
+            location.reload();
+          }, 12000);
+        }
+      } catch (err) {
+        toast(`Update gagal: ${err.message}`, "err");
+        btn.disabled = false;
+        btn.textContent = `Update Sekarang (v${targetVer})`;
       }
     });
 

@@ -29,9 +29,15 @@ type Server struct {
 	bridge    *tcpbridge.Bridge
 	auditLog  *audit.Logger
 	checker   *updater.Checker
-	uiFS      fs.FS
-	startedAt time.Time
-	onRestart func()
+	uiFS         fs.FS
+	startedAt    time.Time
+	onRestart    func()
+	onSelfUpdate func(newExePath string)
+}
+
+// SetSelfUpdateHandler registers a callback executed after a new binary is staged to disk.
+func (s *Server) SetSelfUpdateHandler(fn func(newExePath string)) {
+	s.onSelfUpdate = fn
 }
 
 // New creates an HTTP API + Embedded UI server.
@@ -66,6 +72,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/health", s.handleHealth)
 	mux.HandleFunc("/api/version", s.handleVersion)
 	mux.HandleFunc("/api/version/check", s.handleVersionCheck)
+	mux.HandleFunc("/api/version/apply", s.handleVersionApply)
 	mux.HandleFunc("/api/printers", s.handlePrinters)
 	mux.HandleFunc("/api/print/raw", s.handlePrintRaw)
 	mux.HandleFunc("/api/print/test", s.handlePrintTest)
@@ -160,6 +167,9 @@ func isLocalOnlyAdminMutation(r *http.Request) bool {
 		return true
 	}
 	if r.URL.Path == "/api/logs" && r.Method == http.MethodDelete {
+		return true
+	}
+	if r.URL.Path == "/api/version/apply" && r.Method == http.MethodPost {
 		return true
 	}
 	return false
@@ -327,6 +337,63 @@ func (s *Server) handleVersionCheck(w http.ResponseWriter, r *http.Request) {
 		"ok":      true,
 		"version": st,
 	})
+}
+
+func (s *Server) handleVersionApply(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w)
+		return
+	}
+	st := s.checker.CheckNow()
+	if st.State == "offline" {
+		writeJSON(w, http.StatusBadGateway, map[string]any{"ok": false, "error": "Tidak dapat terhubung ke GitHub (sedang offline)"})
+		return
+	}
+	if st.State != "update_available" {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":      true,
+			"updated": false,
+			"message": fmt.Sprintf("Aplikasi sudah menggunakan versi terbaru (v%s)", st.CurrentVersion),
+		})
+		return
+	}
+
+	exePath, err := updater.StageSelfUpdate(st.ExeURL, st.ExeSHA256)
+	if err != nil {
+		s.auditLog.Record(audit.Entry{
+			Source:     "UPDATER",
+			TargetType: "system",
+			Target:     "UniversalPrinterServer.exe",
+			Protocol:   "UPDATE",
+			Status:     "ERROR",
+			Message:    err.Error(),
+		})
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+
+	s.auditLog.Record(audit.Entry{
+		Source:     "UPDATER",
+		TargetType: "system",
+		Target:     "UniversalPrinterServer.exe",
+		Protocol:   "UPDATE",
+		Status:     "OK",
+		Message:    fmt.Sprintf("Update ke v%s berhasil diunduh & diverifikasi SHA-256 — restart otomatis", st.LatestVersion),
+	})
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":      true,
+		"updated": true,
+		"version": st.LatestVersion,
+		"message": fmt.Sprintf("Update v%s berhasil diverifikasi — aplikasi sedang restart otomatis...", st.LatestVersion),
+	})
+
+	if s.onSelfUpdate != nil {
+		go func() {
+			time.Sleep(350 * time.Millisecond)
+			s.onSelfUpdate(exePath)
+		}()
+	}
 }
 
 func (s *Server) handlePrinters(w http.ResponseWriter, r *http.Request) {

@@ -2,6 +2,13 @@
 
 Semua perubahan penting pada **Universal Printer Server** dicatat di dokumen ini.
 
+## [v1.0.5] - 2026-12-24
+
+### Ditambahkan
+- **Hybrid `UniversalPrinterServer-Setup.exe` (Online + Offline):** Saat dijalankan, installer otomatis memeriksa `version.json` GitHub (timeout 3 detik). Jika tersedia versi lebih baru, user ditawari mengunduh & memasangnya langsung (terverifikasi **SHA-256**), atau tetap memasang versi offline bawaannya.
+- **Tombol 1-Klik `Update Sekarang` di Dashboard Web:** Pada modal *Pemindai Versi*, jika tersedia versi baru di Windows, user cukup klik **Update Sekarang** → aplikasi mengunduh `.exe` terbaru, memverifikasi **SHA-256**, menukar binary lama dengan aman, restart otomatis, dan dashboard *reload* ke versi terbaru (endpoint dikunci khusus untuk Dashboard lokal `127.0.0.1`).
+- **Otomatisasi SHA-256 & Cache-Buster:** `build.sh` otomatis menuliskan `exe_sha256` ke `version.json`, serta pemindai versi memakai query cache-buster + ikut dipicu saat tombol *Muat Ulang* ditekan.
+
 ## [v1.0.4] - 2026-12-24
 
 ### Ditambahkan

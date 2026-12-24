@@ -24,6 +24,8 @@ import (
 )
 
 func main() {
+	updater.CleanupOldBinary()
+
 	baseDirFlag := flag.String("dir", "", "Direktori kerja (lokasi config.json & config.local.json)")
 	flag.Parse()
 
@@ -85,6 +87,17 @@ func main() {
 		Handler:           apiSrv.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
+
+	apiSrv.SetSelfUpdateHandler(func(newExePath string) {
+		bridge.Stop()
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		_ = srv.Shutdown(ctx)
+		cancel()
+		_ = updater.LaunchUpdated(newExePath)
+		if trayCtrl != nil {
+			trayCtrl.Quit()
+		}
+	})
 
 	go func() {
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {

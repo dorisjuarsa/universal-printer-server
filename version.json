@@ -1,12 +1,14 @@
 {
-  "version": "1.0.4",
+  "version": "1.0.5",
   "released_at": "2026-12-24",
   "repo_url": "https://github.com/dorisjuarsa/universal-printer-server",
   "download_url": "https://github.com/dorisjuarsa/universal-printer-server/releases",
   "changelog_url": "https://github.com/dorisjuarsa/universal-printer-server/blob/main/CHANGELOG.md",
+  "exe_url": "https://github.com/dorisjuarsa/universal-printer-server/raw/main/dist/UniversalPrinterServer.exe",
+  "exe_sha256": "16e7306e253b0fc92b1fa27ddad802c05fe90fad6008355d7d9a050947434d52",
   "highlights": [
-    "Installer GUI Native Offline: UniversalPrinterServer-Setup.exe (~4.5 MB, terkompresi gzip, tanpa jendela CMD hitam)",
-    "Otomatis membuat folder rapi di C:\\UniversalPrinterServer\\ (bebas file tercecer di Downloads), membuat shortcut Desktop & Start Menu, serta opsi Auto-Start saat Windows nyala",
-    "Dukungan Update / Replace otomatis: saat sudah terpasang, Setup.exe otomatis meminta konfirmasi, menutup proses lama, menimpa .exe baru tanpa menghapus config.local.json & logs, lalu menjalankan ulang otomatis"
+    "Hybrid UniversalPrinterServer-Setup.exe: cek GitHub 3 detik saat dibuka — otomatis tawarkan unduh versi terbaru jika online (verifikasi SHA-256) atau langsung pasang bawaan jika offline",
+    "Tombol 1-Klik 'Update Sekarang' di Dashboard Web (modal Version Scanner): unduh .exe baru + verifikasi SHA-256 + tukar binary + restart & reload halaman otomatis",
+    "Cache-buster pada Version Scanner & auto-scan saat klik tombol Muat Ulang agar pembaruan langsung terdeteksi tanpa tertahan cache CDN"
   ]
 }

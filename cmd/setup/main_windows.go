@@ -31,7 +31,6 @@ const (
 	mbIconQuestion    = 0x00000020
 	mbIconInformation = 0x00000040
 	mbDefButton1      = 0x00000000
-	mbDefButton2      = 0x00000100
 	idYes             = 6
 
 	defaultInstallDir = `C:\UniversalPrinterServer`
@@ -56,7 +55,41 @@ func messageBox(title, text string, flags uint32) int {
 }
 
 func main() {
-	ver := "v" + updater.CurrentVersion
+	bundledVer := "v" + updater.CurrentVersion
+	targetVer := bundledVer
+	var downloadedExe []byte
+
+	// Hybrid Online Check (3s timeout): if GitHub has a newer release, offer to download & verify SHA-256 directly!
+	checker := updater.New(updater.CurrentVersion, updater.DefaultManifestURL)
+	st := checker.CheckNow()
+	if st.State == "update_available" && st.ExeURL != "" {
+		askOnline := fmt.Sprintf(
+			"Versi lebih baru (v%s) tersedia di GitHub!\n(Installer offline ini membawa %s.)\n\nIngin mengunduh & memasang versi terbaru v%s langsung secara online?\n\n• Pilih YES untuk unduh & pasang v%s (dengan verifikasi SHA-256)\n• Pilih NO untuk tetap memasang versi offline %s",
+			st.LatestVersion,
+			bundledVer,
+			st.LatestVersion,
+			st.LatestVersion,
+			bundledVer,
+		)
+		if messageBox("Update Online Tersedia — v"+st.LatestVersion, askOnline, mbYesNo|mbIconQuestion|mbDefButton1) == idYes {
+			raw, err := updater.DownloadAndVerifyExe(st.ExeURL, st.ExeSHA256)
+			if err == nil {
+				downloadedExe = raw
+				targetVer = "v" + st.LatestVersion
+			} else {
+				fbMsg := fmt.Sprintf(
+					"Gagal mengunduh versi online v%s:\n%v\n\nTetap lanjutkan memasang versi offline %s?",
+					st.LatestVersion,
+					err,
+					bundledVer,
+				)
+				if messageBox("Unduhan Online Gagal", fbMsg, mbYesNo|mbIconError|mbDefButton1) != idYes {
+					return
+				}
+			}
+		}
+	}
+
 	installDir := defaultInstallDir
 
 	// Check if C:\UniversalPrinterServer is writable; if not, offer %LOCALAPPDATA%\UniversalPrinterServer
@@ -84,18 +117,18 @@ func main() {
 		msg := fmt.Sprintf(
 			"Universal Printer Server sudah terpasang di:\n%s\n\nApakah Anda ingin MENUTUP aplikasi yang sedang berjalan dan MENIMPA (Update) ke versi %s?\n\n(Pengaturan config.local.json dan folder logs Anda tetap aman dan tidak dihapus.)",
 			installDir,
-			ver,
+			targetVer,
 		)
-		if messageBox("Update Universal Printer Server "+ver, msg, mbYesNo|mbIconQuestion|mbDefButton1) != idYes {
+		if messageBox("Update Universal Printer Server "+targetVer, msg, mbYesNo|mbIconQuestion|mbDefButton1) != idYes {
 			return
 		}
 	} else {
 		msg := fmt.Sprintf(
 			"Pasang Universal Printer Server %s ke:\n%s\n\nInstaller akan membuat folder instalasi rapi, shortcut di Desktop & Start Menu, lalu menjalankan aplikasi di System Tray.\n\nLanjutkan instalasi?",
-			ver,
+			targetVer,
 			installDir,
 		)
-		if messageBox("Install Universal Printer Server "+ver, msg, mbYesNo|mbIconQuestion|mbDefButton1) != idYes {
+		if messageBox("Install Universal Printer Server "+targetVer, msg, mbYesNo|mbIconQuestion|mbDefButton1) != idYes {
 			return
 		}
 	}
@@ -109,8 +142,17 @@ func main() {
 		return
 	}
 
-	// Extract gzip-compressed UniversalPrinterServer.exe with retry (wait for Windows lock release)
-	if err := extractExeWithRetry(dstExe); err != nil {
+	rawExe := downloadedExe
+	if len(rawExe) == 0 {
+		var err error
+		rawExe, err = readBundledExe()
+		if err != nil {
+			messageBox("Gagal Instalasi", err.Error(), mbOK|mbIconError)
+			return
+		}
+	}
+
+	if err := writeExeWithRetry(dstExe, rawExe); err != nil {
 		messageBox(
 			"Gagal Menyalin Aplikasi",
 			fmt.Sprintf("Gagal menulis %s:\n%v\n\nPastikan aplikasi lama sudah ditutup dari System Tray lalu coba lagi.", dstExe, err),
@@ -145,7 +187,6 @@ func main() {
 		return
 	}
 
-	// Give server a brief moment to bind 127.0.0.1:9191
 	time.Sleep(700 * time.Millisecond)
 
 	actionWord := "terpasang"
@@ -154,13 +195,33 @@ func main() {
 	}
 	doneMsg := fmt.Sprintf(
 		"Universal Printer Server %s berhasil %s di:\n%s\n\nAplikasi sudah berjalan di System Tray (pojok kanan bawah dekat jam).\n\nBuka Dashboard (http://127.0.0.1:9191) sekarang?",
-		ver,
+		targetVer,
 		actionWord,
 		installDir,
 	)
-	if messageBox("Selesai — Universal Printer Server "+ver, doneMsg, mbYesNo|mbIconInformation|mbDefButton1) == idYes {
+	if messageBox("Selesai — Universal Printer Server "+targetVer, doneMsg, mbYesNo|mbIconInformation|mbDefButton1) == idYes {
 		_ = exec.Command("rundll32", "url.dll,FileProtocolHandler", "http://127.0.0.1:9191").Start()
 	}
+}
+
+func readBundledExe() ([]byte, error) {
+	gzBytes, err := payloadFS.ReadFile("payload/UniversalPrinterServer.exe.gz")
+	if err != nil {
+		return nil, fmt.Errorf("payload embedded hilang: %w", err)
+	}
+	zr, err := gzip.NewReader(bytes.NewReader(gzBytes))
+	if err != nil {
+		return nil, fmt.Errorf("gagal membaca gzip payload: %w", err)
+	}
+	rawExe, err := io.ReadAll(zr)
+	_ = zr.Close()
+	if err != nil {
+		return nil, fmt.Errorf("gagal dekompresi payload: %w", err)
+	}
+	if len(rawExe) < 1024 || rawExe[0] != 'M' || rawExe[1] != 'Z' {
+		return nil, errors.New("payload executable tidak valid")
+	}
+	return rawExe, nil
 }
 
 func fileExists(path string) bool {
@@ -187,24 +248,7 @@ func stopRunningProcess() {
 	time.Sleep(350 * time.Millisecond)
 }
 
-func extractExeWithRetry(dstPath string) error {
-	gzBytes, err := payloadFS.ReadFile("payload/UniversalPrinterServer.exe.gz")
-	if err != nil {
-		return fmt.Errorf("payload embedded hilang: %w", err)
-	}
-	zr, err := gzip.NewReader(bytes.NewReader(gzBytes))
-	if err != nil {
-		return fmt.Errorf("gagal membaca gzip payload: %w", err)
-	}
-	rawExe, err := io.ReadAll(zr)
-	_ = zr.Close()
-	if err != nil {
-		return fmt.Errorf("gagal dekompresi payload: %w", err)
-	}
-	if len(rawExe) < 1024 || rawExe[0] != 'M' || rawExe[1] != 'Z' {
-		return errors.New("payload executable tidak valid")
-	}
-
+func writeExeWithRetry(dstPath string, rawExe []byte) error {
 	tmpPath := dstPath + ".new"
 	if err := os.WriteFile(tmpPath, rawExe, 0o755); err != nil {
 		return err
@@ -215,7 +259,6 @@ func extractExeWithRetry(dstPath string) error {
 		if fileExists(dstPath) {
 			if err := os.Remove(dstPath); err != nil {
 				lastErr = err
-				// Try taskkill again on early attempts in case process took longer to exit
 				if attempt == 2 {
 					stopRunningProcess()
 				}

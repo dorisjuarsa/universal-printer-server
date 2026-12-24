@@ -1,9 +1,13 @@
 package updater
 
 import (
+	"crypto/sha256"
 	"crypto/tls"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -13,11 +17,15 @@ import (
 
 const (
 	// CurrentVersion is the running application version.
-	CurrentVersion = "1.0.4"
+	CurrentVersion = "1.0.5"
 	// DefaultManifestURL points to the public GitHub version.json manifest.
 	DefaultManifestURL = "https://raw.githubusercontent.com/dorisjuarsa/universal-printer-server/main/version.json"
+	// DefaultExeURL is the fallback raw download URL for UniversalPrinterServer.exe.
+	DefaultExeURL = "https://github.com/dorisjuarsa/universal-printer-server/raw/main/dist/UniversalPrinterServer.exe"
 	// DefaultRepoURL is the public repository URL.
 	DefaultRepoURL = "https://github.com/dorisjuarsa/universal-printer-server"
+
+	maxDownloadBytes = 50 * 1024 * 1024 // 50 MB safety limit
 )
 
 // Manifest matches version.json published in the GitHub repository.
@@ -27,6 +35,8 @@ type Manifest struct {
 	RepoURL      string   `json:"repo_url"`
 	DownloadURL  string   `json:"download_url"`
 	ChangelogURL string   `json:"changelog_url"`
+	ExeURL       string   `json:"exe_url"`
+	ExeSHA256    string   `json:"exe_sha256"`
 	Highlights   []string `json:"highlights"`
 }
 
@@ -39,6 +49,8 @@ type Status struct {
 	RepoURL        string   `json:"repo_url"`
 	DownloadURL    string   `json:"download_url"`
 	ChangelogURL   string   `json:"changelog_url"`
+	ExeURL         string   `json:"exe_url,omitempty"`
+	ExeSHA256      string   `json:"exe_sha256,omitempty"`
 	Highlights     []string `json:"highlights,omitempty"`
 	CheckedAt      string   `json:"checked_at,omitempty"`
 	Message        string   `json:"message,omitempty"`
@@ -97,7 +109,15 @@ func (c *Checker) CheckAsync() {
 func (c *Checker) CheckNow() Status {
 	now := time.Now().Format("2006-01-02 15:04:05")
 
-	req, err := http.NewRequest(http.MethodGet, c.manifestURL, nil)
+	// Add cache-buster query param so CDN (raw.githubusercontent.com) returns fresh version.json
+	fetchURL := c.manifestURL
+	sep := "?"
+	if strings.Contains(fetchURL, "?") {
+		sep = "&"
+	}
+	fetchURL = fmt.Sprintf("%s%st=%d", fetchURL, sep, time.Now().Unix())
+
+	req, err := http.NewRequest(http.MethodGet, fetchURL, nil)
 	if err != nil {
 		return c.setOffline(now, fmt.Sprintf("URL manifest tidak valid: %v", err))
 	}
@@ -134,6 +154,10 @@ func (c *Checker) CheckNow() Status {
 	if clURL == "" {
 		clURL = repoURL + "/blob/main/CHANGELOG.md"
 	}
+	exeURL := strings.TrimSpace(mf.ExeURL)
+	if exeURL == "" {
+		exeURL = DefaultExeURL
+	}
 
 	st := Status{
 		CurrentVersion: c.currentVersion,
@@ -142,6 +166,8 @@ func (c *Checker) CheckNow() Status {
 		RepoURL:        repoURL,
 		DownloadURL:    dlURL,
 		ChangelogURL:   clURL,
+		ExeURL:         exeURL,
+		ExeSHA256:      strings.ToLower(strings.TrimSpace(mf.ExeSHA256)),
 		Highlights:     mf.Highlights,
 		CheckedAt:      now,
 	}
@@ -185,7 +211,63 @@ func (c *Checker) Status() Status {
 	return cp
 }
 
-// CompareVersions compares two semver strings (e.g. "1.0.2" vs "1.0.1").
+// DownloadAndVerifyExe downloads a Windows PE binary from exeURL and validates its
+// MZ header and optional SHA-256 hex digest before returning the raw bytes.
+func DownloadAndVerifyExe(exeURL, expectedSHA256 string) ([]byte, error) {
+	u := strings.TrimSpace(exeURL)
+	if u == "" {
+		return nil, errors.New("URL unduhan executable kosong")
+	}
+
+	client := &http.Client{
+		Timeout: 60 * time.Second,
+		Transport: &http.Transport{
+			TLSClientConfig: &tls.Config{
+				MinVersion: tls.VersionTLS12,
+			},
+		},
+	}
+
+	req, err := http.NewRequest(http.MethodGet, u, nil)
+	if err != nil {
+		return nil, fmt.Errorf("URL unduhan tidak valid: %w", err)
+	}
+	req.Header.Set("User-Agent", "UniversalPrinterServer/"+CurrentVersion)
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("gagal mengunduh update: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("server unduhan merespons HTTP %d", resp.StatusCode)
+	}
+
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxDownloadBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("gagal membaca file unduhan: %w", err)
+	}
+	if len(data) > maxDownloadBytes {
+		return nil, errors.New("ukuran file update melebihi batas keamanan 50 MB")
+	}
+	if len(data) < 4096 || data[0] != 'M' || data[1] != 'Z' {
+		return nil, errors.New("file yang diunduh bukan executable Windows (header PE MZ tidak valid)")
+	}
+
+	exp := strings.ToLower(strings.TrimSpace(expectedSHA256))
+	if exp != "" {
+		sum := sha256.Sum256(data)
+		actual := hex.EncodeToString(sum[:])
+		if actual != exp {
+			return nil, fmt.Errorf("verifikasi SHA-256 gagal (diharapkan %s, diterima %s)", exp[:12], actual[:12])
+		}
+	}
+
+	return data, nil
+}
+
+// CompareVersions compares two semver strings (e.g. "1.0.5" vs "1.0.4").
 // Returns 1 if a > b, -1 if a < b, 0 if equal.
 func CompareVersions(a, b string) int {
 	pa := parseSemver(a)
