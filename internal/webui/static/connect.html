@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Portal Koneksi Printer — Universal Printer Server</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="6 9 6 2 18 2 18 9"></polyline>
+            <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
+            <rect x="6" y="14" width="12" height="8"></rect>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">
+            Portal Koneksi Printer Kantor
+            <span id="portal-server-ip" class="pill pill-indigo">Server: ...</span>
+          </div>
+          <p class="brand-sub">Sambungkan printer di PC ini secara otomatis 1-klik (tanpa SMB 445, driver otomatis ditarik dari Server).</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <button id="btn-portal-refresh" type="button" class="btn btn-secondary">Muat Ulang</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="card">
+      <div class="card-header">
+        <div>
+          <h2>Daftar Printer Tersedia untuk Dihubungkan</h2>
+          <p class="muted">Pilih <strong>Download Connect (.bat)</strong> (klik ganda → Yes) atau <strong>Salin Perintah PowerShell</strong> (paste di PowerShell <em>Run as Administrator</em>).</p>
+        </div>
+      </div>
+      <div id="portal-printer-list" class="accordion-list">
+        <div class="empty-box">Memuat daftar printer dari server...</div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-header">
+        <div>
+          <h2>Cara Pakai (Cuma ~10 Detik)</h2>
+        </div>
+      </div>
+      <div style="padding: 14px 18px;">
+        <ol class="guide-steps" style="margin-top:0;">
+          <li><strong>Opsi A (Paling Mudah):</strong> Klik <strong>Download Connect (.bat)</strong> pada printer yang diinginkan → klik ganda file yang terunduh → klik <strong>Yes</strong> pada konfirmasi Administrator.</li>
+          <li><strong>Opsi B (Bebas Peringatan Browser):</strong> Klik <strong>Salin PowerShell</strong> → buka <em>Windows PowerShell (Run as Administrator)</em> → klik kanan (Paste) → Enter.</li>
+          <li>Skrip otomatis memeriksa driver (jika belum ada akan mengunduh paket driver dari PC Server), membuat Port TCP RAW (<code>SNMP=Off</code>), mematikan <code>Bidirectional Support</code>, dan memasang printer.</li>
+          <li>Jika suatu saat Port atau IP Server berubah, cukup jalankan ulang tombol <strong>Connect</strong> — printer otomatis diperbarui tanpa membuat duplikat!</li>
+        </ol>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <script src="/connect.js"></script>
+</body>
+</html>

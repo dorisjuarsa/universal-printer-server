@@ -23,8 +23,11 @@
             <button id="btn-ip-pill" type="button" class="pill pill-btn pill-indigo" title="Klik untuk menyalin alamat IP komputer ini">
               IP LAN: ...
             </button>
+            <button id="btn-portal-pill" type="button" class="pill pill-btn pill-green" title="Klik untuk menyalin link Portal Koneksi Kawan (buka dari PC lain di LAN)">
+              Portal Kawan: ...
+            </button>
             <button id="btn-version-pill" type="button" class="pill pill-btn pill-neutral" title="Klik untuk melihat detail versi &amp; cek pembaruan">
-              v1.0.5 • Memindai...
+              v1.0.6 • Memindai...
             </button>
             <span id="badge-os" class="pill pill-blue">...</span>
           </div>
@@ -155,8 +158,8 @@
               <div class="field">
                 <label for="cfg-http-bind">HTTP Bind Address</label>
                 <select id="cfg-http-bind" class="input input-sm">
-                  <option value="127.0.0.1">127.0.0.1 (Lokal — Rekomendasi)</option>
-                  <option value="0.0.0.0">0.0.0.0 (Lokal &amp; LAN)</option>
+                  <option value="0.0.0.0">0.0.0.0 (Lokal &amp; Portal Kawan LAN — Rekomendasi)</option>
+                  <option value="127.0.0.1">127.0.0.1 (Hanya Lokal — Portal Kawan Mati)</option>
                 </select>
               </div>
               <div class="field">

@@ -74,7 +74,7 @@ func DefaultProfiles() []PrinterProfile {
 func DefaultConfig() Config {
 	return Config{
 		HTTPAPI: HTTPAPIConfig{
-			Bind:               "127.0.0.1",
+			Bind:               "0.0.0.0",
 			Port:               9191,
 			APIKey:             "",
 			CORSAllowedOrigins: []string{},
@@ -156,7 +156,7 @@ func overlayFile(path string, target *Config) error {
 func sanitize(cfg *Config) {
 	cfg.HTTPAPI.Bind = strings.TrimSpace(cfg.HTTPAPI.Bind)
 	if cfg.HTTPAPI.Bind == "" {
-		cfg.HTTPAPI.Bind = "127.0.0.1"
+		cfg.HTTPAPI.Bind = "0.0.0.0"
 	}
 	if cfg.HTTPAPI.Port <= 0 {
 		cfg.HTTPAPI.Port = 9191

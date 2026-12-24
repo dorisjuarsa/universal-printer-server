@@ -2,6 +2,15 @@
 
 Semua perubahan penting pada **Universal Printer Server** dicatat di dokumen ini.
 
+## [v1.0.6] - 2026-12-24
+
+### Ditambahkan
+- **Portal Koneksi Printer LAN (`http://<IP_SERVER>:9191`):** Default bind HTTP diubah ke `0.0.0.0:9191` agar PC lain di jaringan LAN bisa membuka halaman Portal Koneksi Printer secara langsung dan menyambungkan printer dalam **1 klik (~10 detik)** lewat tombol **Download Connect (.bat)** (auto-UAC) atau **Salin 1 Baris PowerShell**.
+- **Auto-Export Paket Driver dari Windows DriverStore:** Jika PC Client belum memiliki driver printer, skrip otomatis mengunduh paket `.zip` driver dari Server (`/connect/driver/{port}.zip`) yang diekspor langsung dari `C:\Windows\System32\DriverStore\FileRepository\` (atau override manual di folder `drivers/`), lalu memasangnya via `pnputil` + `Add-PrinterDriver`.
+- **Anti-Duplikat / Auto-Update Port:** Menjalankan ulang skrip Connect saat port/IP Server berubah otomatis memperbarui port printer yang sudah ada tanpa membuat printer ganda, sekaligus menonaktifkan `SNMP` dan `Enable Bidirectional Support`.
+- **Isolasi Keamanan Loopback vs LAN:** Akses dari IP LAN lain (`192.168.x.x`) hanya diizinkan melihat Portal Connect (Read-Only); Dashboard Admin, perubahan konfigurasi, restart bridge, dan self-update tetap dikunci eksklusif untuk `127.0.0.1`.
+- **Tombol Salin `Portal Kawan` di Header Dashboard Server** + pembaruan panduan Firewall (`9191,9100`).
+
 ## [v1.0.5] - 2026-12-24
 
 ### Ditambahkan

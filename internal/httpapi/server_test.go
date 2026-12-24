@@ -8,6 +8,10 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
 	"sync"
 	"testing"
 
@@ -219,5 +223,95 @@ func TestPrintRawSpoolerBase64AndTCPRelay(t *testing.T) {
 	gotRelay := <-receivedCh
 	if string(gotRelay) != "^XA^FDRELAY-OK^FS^XZ" {
 		t.Fatalf("unexpected TCP relay payload: %q", string(gotRelay))
+	}
+}
+
+func TestLANConnectPortalAndLoopbackGuard(t *testing.T) {
+	dir := t.TempDir()
+	driversDir := filepath.Join(dir, "drivers")
+	if err := os.MkdirAll(driversDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Pre-packaged fake driver zip for custom override test
+	if err := os.WriteFile(filepath.Join(driversDir, "Zebra ZD220 (USB).zip"), []byte("PK\x03\x04FAKEZIPDATA"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	mgr, err := config.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	freePort := ln.Addr().(*net.TCPAddr).Port
+	_ = ln.Close()
+
+	mock := &mockSpooler{}
+	locker := spooler.NewKeyedLocker()
+	router := transport.NewRouter(spooler.NewQueued(mock, locker), locker)
+	auditLog := audit.New("", 100)
+	bridge := tcpbridge.New(router, auditLog)
+	bridge.Start(config.TCPBridgeConfig{
+		Enabled: true,
+		Bind:    "127.0.0.1",
+		Mappings: []config.TCPMapping{
+			{Port: freePort, Printer: "Zebra ZD220 (USB)", Label: "LAB ZEBRA", Enabled: true},
+		},
+	})
+	defer bridge.Stop()
+
+	apiSrv := New(mgr, router, bridge, auditLog, updater.New("1.0.6", "http://127.0.0.1:1/unused"), webui.FS(), nil)
+	apiSrv.SetDriversDir(driversDir)
+	handler := apiSrv.Handler()
+
+	// 1. Non-loopback LAN client visiting "/" gets Client Connect Portal (NOT Admin Dashboard)
+	reqPortal := httptest.NewRequest(http.MethodGet, "http://192.168.18.101:9191/", nil)
+	reqPortal.RemoteAddr = "192.168.18.55:54321"
+	recPortal := httptest.NewRecorder()
+	handler.ServeHTTP(recPortal, reqPortal)
+	if recPortal.Code != http.StatusOK || !strings.Contains(recPortal.Body.String(), "Portal Koneksi Printer Kantor") {
+		t.Fatalf("expected Portal Connect HTML for LAN client, got %d", recPortal.Code)
+	}
+
+	// 2. Non-loopback LAN client trying to access Admin /api/config MUST be blocked (403)
+	reqAdmin := httptest.NewRequest(http.MethodGet, "http://192.168.18.101:9191/api/config", nil)
+	reqAdmin.RemoteAddr = "192.168.18.55:54321"
+	recAdmin := httptest.NewRecorder()
+	handler.ServeHTTP(recAdmin, reqAdmin)
+	if recAdmin.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for LAN client accessing /api/config, got %d", recAdmin.Code)
+	}
+
+	// 3. Non-loopback LAN client can fetch /connect/script/{port}.ps1, .bat, and driver .zip
+	reqPS1 := httptest.NewRequest(http.MethodGet, "http://192.168.18.101:9191/connect/script/"+strconv.Itoa(freePort)+".ps1", nil)
+	reqPS1.RemoteAddr = "192.168.18.55:54321"
+	recPS1 := httptest.NewRecorder()
+	handler.ServeHTTP(recPS1, reqPS1)
+	if recPS1.Code != http.StatusOK {
+		t.Fatalf("expected 200 for .ps1, got %d: %s", recPS1.Code, recPS1.Body.String())
+	}
+	psBody := recPS1.Body.String()
+	for _, want := range []string{"192.168.18.101", "LAB ZEBRA", "Set-Printer", "-EnableBidi", "pnputil.exe"} {
+		if !strings.Contains(psBody, want) {
+			t.Errorf("generated .ps1 missing expected snippet %q", want)
+		}
+	}
+
+	reqBAT := httptest.NewRequest(http.MethodGet, "http://192.168.18.101:9191/connect/script/"+strconv.Itoa(freePort)+".bat", nil)
+	reqBAT.RemoteAddr = "192.168.18.55:54321"
+	recBAT := httptest.NewRecorder()
+	handler.ServeHTTP(recBAT, reqBAT)
+	if recBAT.Code != http.StatusOK || !strings.Contains(recBAT.Body.String(), "-Verb RunAs") {
+		t.Fatalf("expected 200 auto-UAC .bat, got %d", recBAT.Code)
+	}
+
+	reqZip := httptest.NewRequest(http.MethodGet, "http://192.168.18.101:9191/connect/driver/"+strconv.Itoa(freePort)+".zip", nil)
+	reqZip.RemoteAddr = "192.168.18.55:54321"
+	recZip := httptest.NewRecorder()
+	handler.ServeHTTP(recZip, reqZip)
+	if recZip.Code != http.StatusOK || !bytes.HasPrefix(recZip.Body.Bytes(), []byte("PK\x03\x04")) {
+		t.Fatalf("expected 200 driver zip, got %d", recZip.Code)
 	}
 }

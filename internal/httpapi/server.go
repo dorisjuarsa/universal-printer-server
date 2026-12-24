@@ -30,6 +30,7 @@ type Server struct {
 	auditLog  *audit.Logger
 	checker   *updater.Checker
 	uiFS         fs.FS
+	driversDir   string
 	startedAt    time.Time
 	onRestart    func()
 	onSelfUpdate func(newExePath string)
@@ -38,6 +39,11 @@ type Server struct {
 // SetSelfUpdateHandler registers a callback executed after a new binary is staged to disk.
 func (s *Server) SetSelfUpdateHandler(fn func(newExePath string)) {
 	s.onSelfUpdate = fn
+}
+
+// SetDriversDir sets an optional directory containing pre-packaged custom driver ZIPs.
+func (s *Server) SetDriversDir(dir string) {
+	s.driversDir = dir
 }
 
 // New creates an HTTP API + Embedded UI server.
@@ -80,6 +86,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/config", s.handleConfig)
 	mux.HandleFunc("/api/logs", s.handleLogs)
 
+	// LAN Client Auto-Connect Portal & Driver Exporter (safe read-only for LAN PCs)
+	mux.HandleFunc("/connect/printers", s.handleConnectPrinters)
+	mux.HandleFunc("/connect/script/", s.handleConnectScript)
+	mux.HandleFunc("/connect/driver/", s.handleConnectDriver)
+	mux.HandleFunc("/connect", s.handleConnectPage)
+
 	if s.uiFS != nil {
 		fileServer := http.FileServer(http.FS(s.uiFS))
 		mux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -87,12 +99,42 @@ func (s *Server) Handler() http.Handler {
 				writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "endpoint tidak ditemukan"})
 				return
 			}
+			// Non-loopback LAN clients hitting "/" automatically get the read-only Client Connect Portal
+			if !isLoopbackRemote(r.RemoteAddr) {
+				switch r.URL.Path {
+				case "/", "/index.html":
+					s.handleConnectPage(w, r)
+					return
+				case "/style.css", "/connect.js", "/connect.html":
+					w.Header().Set("Cache-Control", "no-store")
+					fileServer.ServeHTTP(w, r)
+					return
+				default:
+					http.Redirect(w, r, "/connect", http.StatusTemporaryRedirect)
+					return
+				}
+			}
 			w.Header().Set("Cache-Control", "no-store")
 			fileServer.ServeHTTP(w, r)
 		}))
 	}
 
 	return s.corsAndAuthMiddleware(mux)
+}
+
+func (s *Server) handleConnectPage(w http.ResponseWriter, r *http.Request) {
+	if s.uiFS == nil {
+		http.NotFound(w, r)
+		return
+	}
+	data, err := fs.ReadFile(s.uiFS, "connect.html")
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(data)
 }
 
 func (s *Server) corsAndAuthMiddleware(next http.Handler) http.Handler {
@@ -132,6 +174,19 @@ func (s *Server) corsAndAuthMiddleware(next http.Handler) http.Handler {
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
 			return
+		}
+
+		// When listening on 0.0.0.0:9191 for LAN Client Portal, lock all Admin /api/* endpoints to loopback (127.0.0.1).
+		// Non-loopback LAN clients can only call /api/health (or /api/print/raw if an explicit API key is configured).
+		if !isLoopbackRemote(r.RemoteAddr) && r.URL.Path != "/api/health" {
+			allowLANPrint := r.URL.Path == "/api/print/raw" && cfg.HTTPAPI.APIKey != "" && strings.TrimSpace(r.Header.Get("X-API-Key")) == cfg.HTTPAPI.APIKey
+			if !allowLANPrint {
+				writeJSON(w, http.StatusForbidden, map[string]any{
+					"ok":    false,
+					"error": "Akses API Admin hanya diizinkan dari PC Server (127.0.0.1). Gunakan Portal Koneksi Printer di root URL.",
+				})
+				return
+			}
 		}
 
 		// Protect config mutations & log clearing so external websites cannot modify local server settings.

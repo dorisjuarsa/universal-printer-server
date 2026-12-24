@@ -1,14 +1,15 @@
 {
-  "version": "1.0.5",
+  "version": "1.0.6",
   "released_at": "2026-12-24",
   "repo_url": "https://github.com/dorisjuarsa/universal-printer-server",
   "download_url": "https://github.com/dorisjuarsa/universal-printer-server/releases",
   "changelog_url": "https://github.com/dorisjuarsa/universal-printer-server/blob/main/CHANGELOG.md",
   "exe_url": "https://github.com/dorisjuarsa/universal-printer-server/raw/main/dist/UniversalPrinterServer.exe",
-  "exe_sha256": "16e7306e253b0fc92b1fa27ddad802c05fe90fad6008355d7d9a050947434d52",
+  "exe_sha256": "1c1ed7815514a52a420d3ccb03ba6cf8e21678fb7061f3557e749e2b664644f3",
   "highlights": [
-    "Hybrid UniversalPrinterServer-Setup.exe: cek GitHub 3 detik saat dibuka — otomatis tawarkan unduh versi terbaru jika online (verifikasi SHA-256) atau langsung pasang bawaan jika offline",
-    "Tombol 1-Klik 'Update Sekarang' di Dashboard Web (modal Version Scanner): unduh .exe baru + verifikasi SHA-256 + tukar binary + restart & reload halaman otomatis",
-    "Cache-buster pada Version Scanner & auto-scan saat klik tombol Muat Ulang agar pembaruan langsung terdeteksi tanpa tertahan cache CDN"
+    "Portal Koneksi Printer LAN (default bind 0.0.0.0:9191): PC kawan di LAN cukup buka http://<IP_SERVER>:9191 lalu klik 1-Klik Connect (.bat auto-UAC) atau salin 1 baris PowerShell",
+    "Auto-Export Driver dari Windows DriverStore PC Server: jika PC kawan belum punya driver printer, skrip otomatis menarik paket driver .zip dari Server dan memasangnya via pnputil tanpa cari driver manual",
+    "Anti-Duplikat / Auto-Update Port: jika port/IP di Server berubah, jalankan ulang Connect (.bat) untuk langsung memperbarui port printer di PC kawan tanpa membuat printer ganda",
+    "Isolasi Keamanan Otomatis: akses dari IP LAN lain hanya melihat Portal Connect (Read-Only), sedangkan Dashboard Admin & semua API konfigurasi/update tetap terkunci khusus 127.0.0.1"
   ]
 }

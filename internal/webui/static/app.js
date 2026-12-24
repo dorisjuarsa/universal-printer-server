@@ -145,6 +145,14 @@
     ipBtn.textContent = `IP LAN: ${ip}`;
     ipBtn.title = `Klik untuk salin IP • Semua IP terdeteksi: ${allIPs}`;
 
+    const apiPort = state.config?.http_api?.port || 9191;
+    const portalURL = `http://${ip}:${apiPort}`;
+    const portalBtn = $("#btn-portal-pill");
+    if (portalBtn) {
+      portalBtn.textContent = `Portal Kawan: ${ip}:${apiPort}`;
+      portalBtn.title = `Klik untuk menyalin link ${portalURL} (kirim ke kawan untuk 1-klik Connect Printer)`;
+    }
+
     $("#badge-os").textContent = `${h.os}/${h.arch}`;
     const st = $("#stat-status");
     st.textContent = "Online";
@@ -168,7 +176,7 @@
   function renderVersionBadge() {
     const btn = $("#btn-version-pill");
     const v = state.version;
-    const cur = v?.current_version || state.health?.version || "1.0.5";
+    const cur = v?.current_version || state.health?.version || "1.0.6";
     if (!v || v.state === "checking") {
       btn.className = "pill pill-btn pill-neutral";
       btn.textContent = `v${cur} • Memindai...`;
@@ -868,7 +876,9 @@
     });
 
     if (state.guideTab === "windows") {
-      const fwCmd = `New-NetFirewallRule -DisplayName "UniversalPrinterServer TCP" -Direction Inbound -Protocol TCP -LocalPort ${portsArg} -Action Allow`;
+      const fwPorts = Array.from(new Set([apiPort, ...(activePorts.length ? activePorts : [9100])])).join(",");
+      const fwCmd = `New-NetFirewallRule -DisplayName "UniversalPrinterServer LAN" -Direction Inbound -Protocol TCP -LocalPort ${fwPorts} -Action Allow`;
+      const portalURL = `http://${ip}:${apiPort}`;
       const testCmd = `Test-NetConnection ${ip} -Port ${samplePort}`;
       const portSummary = activePorts.length
         ? activePorts.map((p) => `<code>${escapeHtml(ip)}:${p}</code>`).join(", ")
@@ -879,7 +889,7 @@
           <h4>1. Persiapan di PC Server Ini (${escapeHtml(ip)})</h4>
           <ol class="guide-steps">
             <li>Klik salah satu printer di daftar utama → centang <strong>Aktifkan Sharing TCP</strong> (port: ${portSummary}) → klik <strong>Simpan Perubahan</strong> hingga badge hijau <code>Aktif</code> muncul.</li>
-            <li>Izinkan port masuk di <strong>Windows Firewall</strong> (jalankan sekali di PowerShell <em>Run as Administrator</em>):</li>
+            <li>Izinkan port Portal &amp; TCP di <strong>Windows Firewall</strong> (jalankan sekali di PowerShell <em>Run as Administrator</em>):</li>
           </ol>
           <div class="guide-cmd">
             <pre>${escapeHtml(fwCmd)}</pre>
@@ -888,27 +898,35 @@
         </div>
 
         <div class="guide-section">
-          <h4>2. Pengaturan di PC Client / Kawan (Tanpa Install Aplikasi Ini)</h4>
+          <h4>2. Cara Cepat di PC Client / Kawan — 1-Klik Otomatis (Rekomendasi!)</h4>
           <ol class="guide-steps">
-            <li><strong>Tes koneksi jaringan (opsional):</strong> Buka PowerShell di PC Client lalu jalankan perintah berikut dan pastikan muncul <code>TcpTestSucceeded : True</code>:
+            <li>Dari browser PC kawan, buka alamat <strong>Portal Koneksi Printer</strong>:
+              <div class="guide-cmd">
+                <pre>${escapeHtml(portalURL)}</pre>
+                <button type="button" class="btn btn-secondary btn-xs" data-copy-cmd="${escapeHtml(portalURL)}">Salin Link</button>
+              </div>
+            </li>
+            <li>Klik <strong>Download Connect (.bat)</strong> (lalu klik ganda → <strong>Yes</strong>) <em>atau</em> klik <strong>Salin PowerShell</strong> lalu paste di PowerShell Admin.</li>
+            <li>Skrip otomatis menarik paket driver dari PC Server (jika belum ada), membuat Port TCP RAW (<code>SNMP=Off</code>), mematikan <code>Bidirectional Support</code>, dan memasang printer dalam ~10 detik!</li>
+          </ol>
+          <div class="guide-callout">
+            <strong>Anti-Duplikat:</strong> Jika suatu saat port atau IP Server berubah, kawan cukup jalankan ulang <strong>Connect (.bat)</strong> — port printer otomatis diperbarui tanpa membuat printer ganda. <em>(Pratinjau portal dari PC ini: <a href="/connect" target="_blank">/connect</a>)</em>
+          </div>
+        </div>
+
+        <div class="guide-section">
+          <h4>3. Cara Manual (Alternatif Tanpa Skrip)</h4>
+          <ol class="guide-steps">
+            <li>Tes koneksi (opsional):
               <div class="guide-cmd">
                 <pre>${escapeHtml(testCmd)}</pre>
                 <button type="button" class="btn btn-secondary btn-xs" data-copy-cmd="${escapeHtml(testCmd)}">Salin</button>
               </div>
             </li>
-            <li>Tekan <code>Win + R</code> → ketik <code>control printers</code> → Enter.</li>
-            <li>Klik <strong>Add a printer</strong> → pilih <strong>"The printer that I want isn't listed"</strong> → pilih <strong>"Add a local printer or network printer with manual settings"</strong> → <strong>Next</strong>.</li>
-            <li>Pilih <strong>Create a new port</strong> → Type: <code>Standard TCP/IP Port</code> → <strong>Next</strong>.</li>
-            <li>Isi <strong>Hostname or IP address</strong>: <code>${escapeHtml(ip)}</code>, lalu <strong>HAPUS centang</strong> <em>"Query the printer and automatically select the driver"</em> → <strong>Next</strong>.</li>
-            <li>Jika muncul <em>Additional port information required</em> → pilih <strong>Custom → Settings...</strong>:
-              <br/>• Protocol: <strong>Raw</strong> &nbsp;|&nbsp; Port Number: <code>${samplePort}</code> &nbsp;|&nbsp; <strong>HAPUS centang</strong> <code>SNMP Status Enabled</code> → <strong>OK → Next</strong>.
-            </li>
-            <li>Pilih driver printer yang sesuai (mis. <em>EPSON L3210 Series</em> / <em>EPSON LX-310</em>) → beri nama printer → <strong>Do not share this printer</strong> → <strong>Finish</strong>.</li>
-            <li><strong>Wajib (agar Epson/Dot-Matrix tidak macet):</strong> Klik kanan printer baru tersebut → <strong>Printer properties</strong> → tab <strong>Ports</strong> → <strong>HAPUS centang</strong> <code>Enable bidirectional support</code> → <strong>Apply → OK</strong> → coba <strong>Print Test Page</strong>.</li>
+            <li><code>Win + R</code> → <code>control printers</code> → <strong>Add a printer</strong> → <em>The printer that I want isn't listed</em> → <em>Add a local printer with manual settings</em> → <strong>Standard TCP/IP Port</strong> → IP <code>${escapeHtml(ip)}</code>, Port <code>${samplePort}</code> (Protocol <strong>Raw</strong>, <strong>SNMP = Off</strong>).</li>
+            <li>Pilih driver (jika installer <code>.exe</code> memaksa colok USB, ekstrak pakai 7-Zip/WinRAR lalu klik <strong>Have Disk...</strong> pilih file <code>.inf</code>).</li>
+            <li>Buka <strong>Printer properties → Ports</strong> → hapus centang <code>Enable bidirectional support</code> → <strong>Apply → OK</strong>.</li>
           </ol>
-          <div class="guide-callout">
-            <strong>Tips Install Driver Tanpa Colok Kabel USB:</strong> Jika installer <code>.exe</code> driver (seperti Epson) memaksa colok USB, cukup klik kanan file installer <code>.exe</code> → <strong>Extract</strong> dengan 7-Zip/WinRAR. Lalu pada langkah ke-7 klik tombol <strong>Have Disk...</strong> → pilih file <code>.inf</code> di folder hasil ekstrak!
-          </div>
         </div>
       `;
     } else if (state.guideTab === "weblis") {
@@ -986,6 +1004,13 @@ fclose($fp);`;
     $("#btn-ip-pill").addEventListener("click", () => {
       const ip = primaryIP();
       copyText(ip, `IP Komputer (${ip}) disalin ke clipboard.`);
+    });
+
+    $("#btn-portal-pill")?.addEventListener("click", () => {
+      const ip = primaryIP();
+      const apiPort = state.config?.http_api?.port || 9191;
+      const url = `http://${ip}:${apiPort}`;
+      copyText(url, `Link Portal Kawan (${url}) disalin! Kirim ke PC lain di LAN untuk 1-klik Connect Printer.`);
     });
 
     $("#btn-refresh-all").addEventListener("click", async () => {

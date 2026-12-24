@@ -80,6 +80,7 @@ func main() {
 			trayCtrl.SetStatus(formatTrayStatus())
 		}
 	})
+	apiSrv.SetDriversDir(filepath.Join(baseDir, "drivers"))
 
 	httpAddr := fmt.Sprintf("%s:%d", cfg.HTTPAPI.Bind, cfg.HTTPAPI.Port)
 	srv := &http.Server{
