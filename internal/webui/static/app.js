@@ -168,7 +168,7 @@
   function renderVersionBadge() {
     const btn = $("#btn-version-pill");
     const v = state.version;
-    const cur = v?.current_version || state.health?.version || "1.0.3";
+    const cur = v?.current_version || state.health?.version || "1.0.4";
     if (!v || v.state === "checking") {
       btn.className = "pill pill-btn pill-neutral";
       btn.textContent = `v${cur} • Memindai...`;

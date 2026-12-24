@@ -5,10 +5,15 @@ config.local.json
 logs/*
 !logs/.gitkeep
 
-# Build staging & local binaries (keep release .exe & .zip in dist/ for direct download)
+# Setup installer temporary build payloads
+cmd/setup/payload/*.gz
+cmd/setup/payload/config.json
+
+# Build staging & local binaries (keep release .exe, Setup.exe & .zip in dist/ for direct download)
 dist/win-stage/
 *.exe
 !dist/UniversalPrinterServer.exe
+!dist/UniversalPrinterServer-Setup.exe
 universal-printer-server
 UniversalPrinterServer
 *.AppImage

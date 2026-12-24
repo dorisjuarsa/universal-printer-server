@@ -2,6 +2,14 @@
 
 Semua perubahan penting pada **Universal Printer Server** dicatat di dokumen ini.
 
+## [v1.0.4] - 2026-12-24
+
+### Ditambahkan
+- **`UniversalPrinterServer-Setup.exe` (Installer GUI Native Windows — Offline Ready):**
+  - Otomatis memasang aplikasi dengan rapi ke **`C:\UniversalPrinterServer\`** (dengan fallback aman ke `%LOCALAPPDATA%\UniversalPrinterServer\` jika tidak memiliki izin tulis ke `C:\`), sehingga folder `Downloads` tetap bersih tanpa `config.local.json` dan `logs/` tercecer.
+  - **Mode Update / Replace Otomatis:** Jika aplikasi sudah terpasang, installer menampilkan konfirmasi → otomatis menutup proses `UniversalPrinterServer.exe` lama → menimpa `.exe` baru (menjaga `config.local.json` & `logs/` tetap utuh) → menjalankan ulang otomatis.
+  - Membuat shortcut **Desktop**, **Start Menu**, serta pilihan opsional **Auto-Start saat Windows dinyalakan**.
+
 ## [v1.0.3] - 2026-12-24
 
 ### Ditambahkan
