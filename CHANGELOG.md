@@ -2,6 +2,13 @@
 
 Semua perubahan penting pada **Universal Printer Server** dicatat di dokumen ini.
 
+## [v1.0.8] - 2026-12-24
+
+### Ditingkatkan
+- **Nama Printer Baru Otomatis Unik (Anti-Copy / Anti-Bentrok):** Jika kolom *Nama Printer Baru di PC Kawan* dikosongkan, otomatis diberi nama `<NamaPrinter> (LAN <Port>)` sehingga tidak pernah bentrok atau tertukar dengan printer USB lokal / `(Copy 1)`.
+- **Custom Nama Langsung di Portal Kawan:** Di halaman `http://<IP_SERVER>:9191`, PC Client bisa langsung mengganti *Nama di PC ini* sebelum mengunduh `.bat` atau menyalin perintah PowerShell (`?name=...`).
+- **Ringkasan `Get-Printer` di Akhir Skrip Connect:** Menampilkan langsung tabel `Name`, `PortName` (`UPS_IP_Port`), dan `DriverName` setelah instalasi selesai.
+
 ## [v1.0.7] - 2026-12-24
 
 ### Diperbaiki

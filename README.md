@@ -2,10 +2,10 @@
 
 Aplikasi portabel ringan (`UniversalPrinterServer.exe`, **Go + Embedded Web UI + System Tray**, tanpa .NET & tanpa Java) untuk menangani seluruh kebutuhan cetak kantor dan Web LIS/SIMRS:
 
-### Unduh Langsung (Windows 64-bit — `v1.0.7`)
+### Unduh Langsung (Windows 64-bit — `v1.0.8`)
 - **Installer 1-Klik Hybrid — Rekomendasi (Online/Offline, otomatis pasang/update ke `C:\UniversalPrinterServer\`):** [Download UniversalPrinterServer-Setup.exe](https://github.com/dorisjuarsa/universal-printer-server/raw/main/dist/UniversalPrinterServer-Setup.exe)
 - **Portable `.exe` tunggal (7.9 MB):** [Download UniversalPrinterServer.exe](https://github.com/dorisjuarsa/universal-printer-server/raw/main/dist/UniversalPrinterServer.exe)
-- **Paket ZIP lengkap (3.4 MB — termasuk config & README):** [Download UniversalPrinterServer-v1.0.7-windows-amd64.zip](https://github.com/dorisjuarsa/universal-printer-server/raw/main/dist/UniversalPrinterServer-v1.0.7-windows-amd64.zip)
+- **Paket ZIP lengkap (3.4 MB — termasuk config & README):** [Download UniversalPrinterServer-v1.0.8-windows-amd64.zip](https://github.com/dorisjuarsa/universal-printer-server/raw/main/dist/UniversalPrinterServer-v1.0.8-windows-amd64.zip)
 - **Halaman Rilis GitHub:** [Releases](https://github.com/dorisjuarsa/universal-printer-server/releases)
 
 ---
@@ -29,7 +29,7 @@ Aplikasi portabel ringan (`UniversalPrinterServer.exe`, **Go + Embedded Web UI +
 ## Cara Penggunaan (Windows)
 
 1. **Cara Termudah (Installer):** Klik ganda `UniversalPrinterServer-Setup.exe` → otomatis memasang ke `C:\UniversalPrinterServer\`, membuat shortcut Desktop & Start Menu, dan menjalankannya di System Tray. Untuk update ke versi baru, cukup jalankan `Setup.exe` versi baru — aplikasi lama otomatis ditutup & ditimpa tanpa menghapus `config.local.json`.
-2. *(Alternatif Portable)* Ekstrak paket `UniversalPrinterServer-v1.0.7-windows-amd64.zip` ke folder pilihan Anda lalu jalankan `UniversalPrinterServer.exe`.
+2. *(Alternatif Portable)* Ekstrak paket `UniversalPrinterServer-v1.0.8-windows-amd64.zip` ke folder pilihan Anda lalu jalankan `UniversalPrinterServer.exe`.
 3. Klik ikon **Universal Printer Server** di System Tray → pilih **`Buka Dashboard (http://127.0.0.1:9191)`** (atau klik ganda ikon tray).
 4. Pada daftar printer utama, klik baris printer mana saja untuk membuka **Accordion** pengaturan:
    - **Sharing Kantor (TCP `9100+`):** Centang *Aktifkan*, cek port (`9100`, `9101`, ...), lalu salin alamat `IP:Port` untuk PC lain.
@@ -84,7 +84,7 @@ chmod +x build.sh
 Hasil build tersedia di folder `dist/`:
 - `dist/UniversalPrinterServer-Setup.exe` (Offline GUI Installer — install & auto-replace ke `C:\UniversalPrinterServer\`)
 - `dist/UniversalPrinterServer.exe` (single binary Windows 64-bit, `CGO_ENABLED=0`, `-H=windowsgui`)
-- `dist/UniversalPrinterServer-v1.0.7-windows-amd64.zip`
+- `dist/UniversalPrinterServer-v1.0.8-windows-amd64.zip`
 
 Menjalankan seluruh unit & integration test:
 

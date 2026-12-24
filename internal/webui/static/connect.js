@@ -45,7 +45,7 @@
       listEl.innerHTML = printers
         .map(
           (p) => `
-          <div class="printer-acc">
+          <div class="printer-acc" data-bat-base="${escapeHtml(p.bat_url)}" data-ps-base="${escapeHtml(p.ps1_url)}">
             <div class="printer-row" style="cursor:default;">
               <div class="printer-row-left">
                 <div>
@@ -56,20 +56,41 @@
                   <div class="printer-sub">
                     Driver: <code>${escapeHtml(p.driver)}</code> • Alamat: <code>${escapeHtml(p.server_ip)}:${p.port}</code>
                   </div>
+                  <div class="inline-controls" style="margin-top:8px;">
+                    <label style="font-size:12px;color:var(--muted);font-weight:600;">Nama di PC ini:</label>
+                    <input type="text" class="input input-sm portal-custom-name" style="width:240px;" value="${escapeHtml(p.display_name)}" placeholder="Nama printer baru di PC ini" />
+                  </div>
                 </div>
               </div>
               <div class="printer-row-actions">
-                <a class="btn btn-primary btn-sm" href="${escapeHtml(p.bat_url)}">Download Connect (.bat)</a>
-                <button type="button" class="btn btn-secondary btn-sm" data-copy-ps="${escapeHtml(p.one_liner_ps)}">Salin PowerShell</button>
+                <a class="btn btn-primary btn-sm portal-bat-link" href="${escapeHtml(p.bat_url)}">Download Connect (.bat)</a>
+                <button type="button" class="btn btn-secondary btn-sm portal-copy-ps">Salin PowerShell</button>
               </div>
             </div>
           </div>`
         )
         .join("");
 
-      listEl.querySelectorAll("[data-copy-ps]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          copyText(btn.dataset.copyPs, "Perintah PowerShell disalin! Paste di PowerShell (Run as Administrator).");
+      listEl.querySelectorAll(".printer-acc").forEach((card) => {
+        const batBase = card.dataset.batBase;
+        const psBase = card.dataset.psBase;
+        const nameInput = card.querySelector(".portal-custom-name");
+        const batLink = card.querySelector(".portal-bat-link");
+        const copyBtn = card.querySelector(".portal-copy-ps");
+
+        const buildURLs = () => {
+          const nm = nameInput.value.trim();
+          const qs = nm ? `?name=${encodeURIComponent(nm)}` : "";
+          batLink.href = batBase + qs;
+          return psBase + qs;
+        };
+
+        nameInput.addEventListener("input", buildURLs);
+        buildURLs();
+
+        copyBtn.addEventListener("click", () => {
+          const psUrl = buildURLs();
+          copyText(`irm '${psUrl}' | iex`, "Perintah PowerShell disalin! Paste di PowerShell (Run as Administrator).");
         });
       });
     } catch (err) {

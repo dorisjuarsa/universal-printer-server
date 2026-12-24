@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -70,7 +71,7 @@ func (s *Server) listSharedPrinters(r *http.Request) []sharedPrinterItem {
 		}
 		displayName := strings.TrimSpace(st.Label)
 		if displayName == "" {
-			displayName = st.Printer
+			displayName = fmt.Sprintf("%s (LAN %d)", st.Printer, st.Port)
 		}
 
 		base := fmt.Sprintf("http://%s:%d", serverIP, apiPort)
@@ -139,6 +140,9 @@ func (s *Server) handleConnectScript(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Printer sharing untuk port tersebut tidak aktif", http.StatusNotFound)
 			return
 		}
+		if customName := strings.TrimSpace(r.URL.Query().Get("name")); customName != "" {
+			item.DisplayName = customName
+		}
 		script := generateConnectPS1(item)
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
@@ -155,6 +159,10 @@ func (s *Server) handleConnectScript(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			http.Error(w, "Printer sharing untuk port tersebut tidak aktif", http.StatusNotFound)
 			return
+		}
+		if customName := strings.TrimSpace(r.URL.Query().Get("name")); customName != "" {
+			item.DisplayName = customName
+			item.PS1URL = item.PS1URL + "?name=" + urlQueryEscape(customName)
 		}
 		filename := fmt.Sprintf("Connect-%s-%d.bat", sanitizeFileSlug(item.DisplayName), item.Port)
 		bat := generateConnectBAT(item)
@@ -223,6 +231,10 @@ func (s *Server) handleConnectDriver(w http.ResponseWriter, r *http.Request) {
 
 func psQuote(s string) string {
 	return strings.ReplaceAll(s, "'", "''")
+}
+
+func urlQueryEscape(s string) string {
+	return url.QueryEscape(s)
 }
 
 func sanitizeFileSlug(s string) string {
@@ -347,6 +359,10 @@ Write-Host "==============================================" -ForegroundColor Gre
 Write-Host "  BERHASIL! Printer '$DisplayName' siap dipakai!" -ForegroundColor Green
 Write-Host "  (Jalur: ${ServerIP}:${TcpPort} — Tanpa SMB 445)" -ForegroundColor Green
 Write-Host "==============================================" -ForegroundColor Green
+Write-Host ""
+Write-Host "Detail printer terdaftar di Windows ini:" -ForegroundColor Cyan
+Get-Printer -Name $DisplayName | Format-Table Name, PortName, DriverName, PrinterStatus -AutoSize
+Write-Host "Tips: Cari nama '$DisplayName' di menu Print (Ctrl+P) atau Settings -> Printers & scanners." -ForegroundColor Gray
 `,
 		psQuote(item.ServerIP),
 		item.Port,

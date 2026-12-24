@@ -1,12 +1,14 @@
 {
-  "version": "1.0.7",
+  "version": "1.0.8",
   "released_at": "2026-12-24",
   "repo_url": "https://github.com/dorisjuarsa/universal-printer-server",
   "download_url": "https://github.com/dorisjuarsa/universal-printer-server/releases",
   "changelog_url": "https://github.com/dorisjuarsa/universal-printer-server/blob/main/CHANGELOG.md",
   "exe_url": "https://github.com/dorisjuarsa/universal-printer-server/raw/main/dist/UniversalPrinterServer.exe",
-  "exe_sha256": "0ee760a4f3c83590b0e8d639eb3ddb96fc3357a76dba3c9590e208e0e93461e4",
+  "exe_sha256": "1f4faed939dba93124e89ccaefb7b891a03b689410cfcb6722debe41bcd53a70",
   "highlights": [
-    "Perbaikan bug 'The arguments are invalid' pada skrip 1-Klik Connect (.bat / PowerShell) ketika nama printer mengandung spasi (pengutipan ganda argumen PrintUIEntry + mode /q + fallback registry Bidirectional Off)"
+    "Nama printer baru otomatis unik ('NamaPrinter (LAN 9100)' bila label kosong) agar tidak bentrok dengan printer USB lama / Copy 1 / Copy 2",
+    "Input ubah 'Nama di PC ini' langsung pada Portal Koneksi Kawan sebelum klik Download Connect (.bat) atau Salin PowerShell",
+    "Tampilan tabel verifikasi Get-Printer di akhir skrip 1-Klik Connect agar nama & PortName (UPS_IP_Port) langsung terlihat jelas"
   ]
 }

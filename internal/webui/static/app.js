@@ -176,7 +176,7 @@
   function renderVersionBadge() {
     const btn = $("#btn-version-pill");
     const v = state.version;
-    const cur = v?.current_version || state.health?.version || "1.0.7";
+    const cur = v?.current_version || state.health?.version || "1.0.8";
     if (!v || v.state === "checking") {
       btn.className = "pill pill-btn pill-neutral";
       btn.textContent = `v${cur} • Memindai...`;
@@ -462,8 +462,8 @@
                   <input type="number" class="input input-sm acc-tcp-port" min="1" max="65535" value="${tcpPortVal}" />
                 </div>
                 <div class="field">
-                  <label>Label / Ruangan</label>
-                  <input type="text" class="input input-sm acc-tcp-label" value="${escapeHtml(tcpLabelVal)}" placeholder="Mis. Loket Dot-Matrix" />
+                  <label>Nama Printer Baru di PC Kawan</label>
+                  <input type="text" class="input input-sm acc-tcp-label" value="${escapeHtml(tcpLabelVal)}" placeholder="Mis. HPRT-LAB-DORIS (kosong = otomatis LAN 9100)" />
                 </div>
               </div>
               <div class="hint-box">

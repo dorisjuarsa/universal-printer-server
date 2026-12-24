@@ -17,7 +17,7 @@ import (
 
 const (
 	// CurrentVersion is the running application version.
-	CurrentVersion = "1.0.7"
+	CurrentVersion = "1.0.8"
 	// DefaultManifestURL points to the public GitHub version.json manifest.
 	DefaultManifestURL = "https://raw.githubusercontent.com/dorisjuarsa/universal-printer-server/main/version.json"
 	// DefaultExeURL is the fallback raw download URL for UniversalPrinterServer.exe.
