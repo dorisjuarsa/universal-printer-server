@@ -315,3 +315,42 @@ func TestLANConnectPortalAndLoopbackGuard(t *testing.T) {
 		t.Fatalf("expected 200 driver zip, got %d", recZip.Code)
 	}
 }
+
+func TestHTTPManagerHotRebind(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/ping", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("pong"))
+	})
+
+	mgr := NewHTTPManager(mux)
+	defer mgr.Stop()
+
+	if err := mgr.Start("127.0.0.1:0"); err != nil {
+		t.Fatalf("Start failed: %v", err)
+	}
+	addr1 := mgr.Addr()
+
+	resp1, err := http.Get("http://" + addr1 + "/ping")
+	if err != nil || resp1.StatusCode != http.StatusOK {
+		t.Fatalf("GET before rebind failed: err=%v", err)
+	}
+	resp1.Body.Close()
+
+	// Find a second free port and hot-rebind without stopping the process
+	ln2, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr2 := ln2.Addr().String()
+	_ = ln2.Close()
+
+	if err := mgr.Rebind(addr2); err != nil {
+		t.Fatalf("Rebind failed: %v", err)
+	}
+
+	resp2, err := http.Get("http://" + addr2 + "/ping")
+	if err != nil || resp2.StatusCode != http.StatusOK {
+		t.Fatalf("GET after rebind failed: err=%v", err)
+	}
+	resp2.Body.Close()
+}

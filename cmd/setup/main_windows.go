@@ -35,6 +35,7 @@ const (
 
 	defaultInstallDir = `C:\UniversalPrinterServer`
 	exeFileName       = "UniversalPrinterServer.exe"
+	firewallRuleName  = "UniversalPrinterServer LAN"
 )
 
 var (
@@ -166,16 +167,58 @@ func main() {
 		_ = os.WriteFile(filepath.Join(installDir, "config.json"), cfgBytes, 0o644)
 	}
 
-	// Create Desktop & Start Menu shortcuts silently
-	_ = createShortcut(filepath.Join(os.Getenv("USERPROFILE"), "Desktop", "Universal Printer Server.lnk"), dstExe, installDir)
-	_ = createShortcut(filepath.Join(os.Getenv("APPDATA"), "Microsoft", "Windows", "Start Menu", "Programs", "Universal Printer Server.lnk"), dstExe, installDir)
+	isAdmin := isProcessElevated()
 
-	// Ask optional Auto-Start only on fresh install (or if Startup shortcut doesn't exist yet)
-	startupLnk := filepath.Join(os.Getenv("APPDATA"), "Microsoft", "Windows", "Start Menu", "Programs", "Startup", "Universal Printer Server.lnk")
-	if !isUpdate && !fileExists(startupLnk) {
-		askStartup := "Ingin menjalankan Universal Printer Server secara otomatis setiap Windows dinyalakan (Auto-Start)?"
-		if messageBox("Aktifkan Auto-Start?", askStartup, mbYesNo|mbIconQuestion|mbDefButton1) == idYes {
-			_ = createShortcut(startupLnk, dstExe, installDir)
+	// Create Desktop & Start Menu shortcuts (All Users if Admin, otherwise Current User)
+	if isAdmin {
+		if pub := os.Getenv("PUBLIC"); pub != "" {
+			_ = createShortcut(filepath.Join(pub, "Desktop", "Universal Printer Server.lnk"), dstExe, installDir)
+		} else {
+			_ = createShortcut(filepath.Join(os.Getenv("USERPROFILE"), "Desktop", "Universal Printer Server.lnk"), dstExe, installDir)
+		}
+		if pd := os.Getenv("PROGRAMDATA"); pd != "" {
+			_ = createShortcut(filepath.Join(pd, "Microsoft", "Windows", "Start Menu", "Programs", "Universal Printer Server.lnk"), dstExe, installDir)
+		}
+	} else {
+		_ = createShortcut(filepath.Join(os.Getenv("USERPROFILE"), "Desktop", "Universal Printer Server.lnk"), dstExe, installDir)
+		_ = createShortcut(filepath.Join(os.Getenv("APPDATA"), "Microsoft", "Windows", "Start Menu", "Programs", "Universal Printer Server.lnk"), dstExe, installDir)
+	}
+
+	// Auto-Start setup (All Users Startup if Admin so both Service & Operator auto-start!)
+	allUsersStartup := filepath.Join(os.Getenv("PROGRAMDATA"), "Microsoft", "Windows", "Start Menu", "Programs", "StartUp", "Universal Printer Server.lnk")
+	userStartup := filepath.Join(os.Getenv("APPDATA"), "Microsoft", "Windows", "Start Menu", "Programs", "Startup", "Universal Printer Server.lnk")
+	hasAnyStartup := fileExists(allUsersStartup) || fileExists(userStartup)
+
+	if !hasAnyStartup {
+		if isAdmin {
+			askStartup := "Aktifkan Auto-Start untuk SEMUA akun Windows (Service & Operator) setiap komputer dinyalakan?"
+			if messageBox("Aktifkan Auto-Start (Semua Akun)?", askStartup, mbYesNo|mbIconQuestion|mbDefButton1) == idYes {
+				_ = createShortcut(allUsersStartup, dstExe, installDir)
+			}
+		} else {
+			askStartup := "Ingin menjalankan Universal Printer Server secara otomatis setiap Windows dinyalakan (Auto-Start)?"
+			if messageBox("Aktifkan Auto-Start?", askStartup, mbYesNo|mbIconQuestion|mbDefButton1) == idYes {
+				_ = createShortcut(userStartup, dstExe, installDir)
+			}
+		}
+	} else if isAdmin && !fileExists(allUsersStartup) && fileExists(userStartup) {
+		// Upgrade per-user startup to All Users startup silently when updating as Admin
+		if err := createShortcut(allUsersStartup, dstExe, installDir); err == nil {
+			_ = os.Remove(userStartup)
+		}
+	}
+
+	// Auto-Firewall setup (ask once if rule "UniversalPrinterServer LAN" does not exist yet)
+	if !hasFirewallRule() {
+		askFW := "Buka Windows Firewall otomatis untuk Portal Kawan (Port 9191) dan Sharing Printer TCP (Port 9100-9110) di jaringan lokal?\n\n(Sangat disarankan agar PC lain di LAN langsung bisa terhubung tanpa setting Firewall manual.)"
+		if messageBox("Buka Windows Firewall (Port 9191 & 9100-9110)?", askFW, mbYesNo|mbIconQuestion|mbDefButton1) == idYes {
+			if err := configureFirewallRule(isAdmin); err != nil {
+				messageBox(
+					"Firewall Belum Terpasang Otomatis",
+					fmt.Sprintf("Gagal membuka Firewall otomatis:\n%v\n\nAnda tetap bisa membukanya manual lewat menu Panduan di Dashboard.", err),
+					mbOK|mbIconInformation,
+				)
+			}
 		}
 	}
 
@@ -202,6 +245,43 @@ func main() {
 	if messageBox("Selesai — Universal Printer Server "+targetVer, doneMsg, mbYesNo|mbIconInformation|mbDefButton1) == idYes {
 		_ = exec.Command("rundll32", "url.dll,FileProtocolHandler", "http://127.0.0.1:9191").Start()
 	}
+}
+
+func isProcessElevated() bool {
+	cmd := exec.Command("net", "session")
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	return cmd.Run() == nil
+}
+
+func hasFirewallRule() bool {
+	ps := fmt.Sprintf(
+		"if (Get-NetFirewallRule -DisplayName '%s' -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }",
+		firewallRuleName,
+	)
+	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", ps)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	return cmd.Run() == nil
+}
+
+func configureFirewallRule(isAdmin bool) error {
+	inner := fmt.Sprintf(
+		"Remove-NetFirewallRule -DisplayName '%s' -ErrorAction SilentlyContinue; New-NetFirewallRule -DisplayName '%s' -Direction Inbound -Protocol TCP -LocalPort 9191,9100-9110 -Action Allow -Profile Private,Domain,Public | Out-Null",
+		firewallRuleName,
+		firewallRuleName,
+	)
+	if isAdmin {
+		cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", inner)
+		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+		return cmd.Run()
+	}
+	// Request 1-time UAC elevation to configure Firewall cleanly
+	outer := fmt.Sprintf(
+		"Start-Process -FilePath 'powershell.exe' -Verb RunAs -WindowStyle Hidden -Wait -ArgumentList @('-NoProfile','-NonInteractive','-WindowStyle','Hidden','-Command',\"%s\")",
+		inner,
+	)
+	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", outer)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	return cmd.Run()
 }
 
 func readBundledExe() ([]byte, error) {

@@ -1,16 +1,13 @@
 package main
 
 import (
-	"context"
 	"flag"
 	"fmt"
 	"log"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/dorisjuarsa/universal-printer-server/internal/audit"
 	"github.com/dorisjuarsa/universal-printer-server/internal/config"
@@ -82,37 +79,39 @@ func main() {
 	})
 	apiSrv.SetDriversDir(filepath.Join(baseDir, "drivers"))
 
+	httpMgr := httpapi.NewHTTPManager(apiSrv.Handler())
 	httpAddr := fmt.Sprintf("%s:%d", cfg.HTTPAPI.Bind, cfg.HTTPAPI.Port)
-	srv := &http.Server{
-		Addr:              httpAddr,
-		Handler:           apiSrv.Handler(),
-		ReadHeaderTimeout: 10 * time.Second,
+
+	if err := httpMgr.Start(httpAddr); err != nil {
+		auditLog.Record(audit.Entry{
+			Source:     "SYSTEM",
+			TargetType: "system",
+			Target:     httpAddr,
+			Protocol:   "HTTP",
+			Status:     "ERROR",
+			Message:    fmt.Sprintf("HTTP API gagal start di %s: %v", httpAddr, err),
+		})
+		log.Printf("HTTP API gagal start di %s: %v", httpAddr, err)
 	}
+
+	apiSrv.SetHTTPRebindHandler(func(newAddr string) error {
+		if err := httpMgr.Rebind(newAddr); err != nil {
+			return err
+		}
+		if trayCtrl != nil {
+			trayCtrl.SetStatus(formatTrayStatus())
+		}
+		return nil
+	})
 
 	apiSrv.SetSelfUpdateHandler(func(newExePath string) {
 		bridge.Stop()
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		_ = srv.Shutdown(ctx)
-		cancel()
+		httpMgr.Stop()
 		_ = updater.LaunchUpdated(newExePath)
 		if trayCtrl != nil {
 			trayCtrl.Quit()
 		}
 	})
-
-	go func() {
-		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			auditLog.Record(audit.Entry{
-				Source:     "SYSTEM",
-				TargetType: "system",
-				Target:     httpAddr,
-				Protocol:   "HTTP",
-				Status:     "ERROR",
-				Message:    fmt.Sprintf("HTTP API gagal start di %s: %v", httpAddr, err),
-			})
-			log.Printf("HTTP API gagal start di %s: %v", httpAddr, err)
-		}
-	}()
 
 	bridge.Start(cfg.TCPBridge)
 	auditLog.Record(audit.Entry{
@@ -130,6 +129,7 @@ func main() {
 			_ = cfgMgr.Reload()
 			cur := cfgMgr.Get()
 			bridge.Restart(cur.TCPBridge)
+			_ = httpMgr.Rebind(fmt.Sprintf("%s:%d", cur.HTTPAPI.Bind, cur.HTTPAPI.Port))
 			auditLog.Record(audit.Entry{
 				Source:     "SYSTEM TRAY",
 				TargetType: "system",
@@ -142,9 +142,7 @@ func main() {
 		},
 		OnQuit: func() {
 			bridge.Stop()
-			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-			defer cancel()
-			_ = srv.Shutdown(ctx)
+			httpMgr.Stop()
 		},
 	})
 	trayCtrl.SetStatus(formatTrayStatus())

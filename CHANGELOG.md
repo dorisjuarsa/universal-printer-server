@@ -2,6 +2,13 @@
 
 Semua perubahan penting pada **Universal Printer Server** dicatat di dokumen ini.
 
+## [v1.1.0] - 2026-12-28
+
+### Ditambahkan & Ditingkatkan
+- **Auto-Firewall di `UniversalPrinterServer-Setup.exe`:** Saat instalasi/update (jika rule belum ada), installer otomatis menawarkan membuka **Windows Firewall** untuk port **`9191`** (Portal Kawan) dan **`9100–9110`** (Sharing Printer TCP) tanpa perlu menjalankan PowerShell secara manual.
+- **Auto-Start All Users (`Service` & `Operator`):** Jika `Setup.exe` dijalankan sebagai Administrator, shortcut Desktop, Start Menu, dan **Startup** otomatis dipasang untuk **semua akun Windows** (`C:\ProgramData\...\StartUp\`) sehingga aplikasi langsung berjalan baik saat login `Service` maupun `Operator`.
+- **Hot-Rebind HTTP Server Tanpa Restart Manual:** Mengubah **HTTP Bind Address** (`127.0.0.1` ↔ `0.0.0.0`) atau **Port HTTP API** di *Pengaturan Lanjutan* kini langsung diterapkan otomatis secara *live* tanpa perlu menutup dan membuka ulang `.exe`.
+
 ## [v1.0.8] - 2026-12-24
 
 ### Ditingkatkan

@@ -176,7 +176,7 @@
   function renderVersionBadge() {
     const btn = $("#btn-version-pill");
     const v = state.version;
-    const cur = v?.current_version || state.health?.version || "1.0.8";
+    const cur = v?.current_version || state.health?.version || "1.1.0";
     if (!v || v.state === "checking") {
       btn.className = "pill pill-btn pill-neutral";
       btn.textContent = `v${cur} • Memindai...`;
@@ -787,7 +787,18 @@
       });
       state.config = res.config;
       state.tcpStatuses = res.tcp_mappings || [];
-      toast(successMsg || res.message || "Konfigurasi disimpan.", "ok");
+      toast(res.rebound ? (res.message || "HTTP server pindah alamat otomatis.") : (successMsg || res.message || "Konfigurasi disimpan."), "ok");
+      if (res.rebound) {
+        const curPort = Number(location.port) || 80;
+        if (res.new_port && res.new_port !== curPort) {
+          setTimeout(() => {
+            location.href = `${location.protocol}//${location.hostname}:${res.new_port}/`;
+          }, 900);
+          return;
+        }
+        setTimeout(() => loadAll(), 800);
+        return;
+      }
       if (res.need_app_restart) {
         toast("Bind/Port HTTP API berubah — restart aplikasi dari System Tray agar aktif.", "info");
       }

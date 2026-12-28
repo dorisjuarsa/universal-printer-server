@@ -34,11 +34,17 @@ type Server struct {
 	startedAt    time.Time
 	onRestart    func()
 	onSelfUpdate func(newExePath string)
+	onHTTPRebind func(newAddr string) error
 }
 
 // SetSelfUpdateHandler registers a callback executed after a new binary is staged to disk.
 func (s *Server) SetSelfUpdateHandler(fn func(newExePath string)) {
 	s.onSelfUpdate = fn
+}
+
+// SetHTTPRebindHandler registers a callback executed when HTTP bind/port changes so it applies live without app restart.
+func (s *Server) SetHTTPRebindHandler(fn func(newAddr string) error) {
+	s.onHTTPRebind = fn
 }
 
 // SetDriversDir sets an optional directory containing pre-packaged custom driver ZIPs.
@@ -727,7 +733,14 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 			s.onRestart()
 		}
 
-		needAppRestart := prev.HTTPAPI.Bind != saved.HTTPAPI.Bind || prev.HTTPAPI.Port != saved.HTTPAPI.Port
+		httpChanged := prev.HTTPAPI.Bind != saved.HTTPAPI.Bind || prev.HTTPAPI.Port != saved.HTTPAPI.Port
+		rebound := httpChanged && s.onHTTPRebind != nil
+		needAppRestart := httpChanged && s.onHTTPRebind == nil
+
+		msg := "Konfigurasi berhasil disimpan ke config.local.json"
+		if rebound {
+			msg = fmt.Sprintf("Konfigurasi disimpan & HTTP server otomatis pindah ke %s:%d", saved.HTTPAPI.Bind, saved.HTTPAPI.Port)
+		}
 
 		s.auditLog.Record(audit.Entry{
 			Source:     "SYSTEM",
@@ -735,16 +748,35 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 			Target:     "config.local.json",
 			Protocol:   "INFO",
 			Status:     "OK",
-			Message:    "Konfigurasi tersimpan ke config.local.json dan TCP Bridge diterapkan ulang",
+			Message:    msg,
 		})
 
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":               true,
 			"config":           saved,
 			"tcp_mappings":     statuses,
+			"rebound":          rebound,
+			"new_port":         saved.HTTPAPI.Port,
 			"need_app_restart": needAppRestart,
-			"message":          "Konfigurasi berhasil disimpan ke config.local.json",
+			"message":          msg,
 		})
+
+		if rebound {
+			newAddr := fmt.Sprintf("%s:%d", saved.HTTPAPI.Bind, saved.HTTPAPI.Port)
+			go func(addr string) {
+				time.Sleep(250 * time.Millisecond)
+				if err := s.onHTTPRebind(addr); err != nil {
+					s.auditLog.Record(audit.Entry{
+						Source:     "SYSTEM",
+						TargetType: "system",
+						Target:     addr,
+						Protocol:   "HTTP",
+						Status:     "ERROR",
+						Message:    fmt.Sprintf("Hot-rebind HTTP ke %s gagal: %v", addr, err),
+					})
+				}
+			}(newAddr)
+		}
 	default:
 		methodNotAllowed(w)
 	}

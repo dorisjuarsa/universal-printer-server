@@ -1,14 +1,14 @@
 {
-  "version": "1.0.8",
-  "released_at": "2026-12-24",
+  "version": "1.1.0",
+  "released_at": "2026-12-28",
   "repo_url": "https://github.com/dorisjuarsa/universal-printer-server",
   "download_url": "https://github.com/dorisjuarsa/universal-printer-server/releases",
   "changelog_url": "https://github.com/dorisjuarsa/universal-printer-server/blob/main/CHANGELOG.md",
   "exe_url": "https://github.com/dorisjuarsa/universal-printer-server/raw/main/dist/UniversalPrinterServer.exe",
-  "exe_sha256": "1f4faed939dba93124e89ccaefb7b891a03b689410cfcb6722debe41bcd53a70",
+  "exe_sha256": "0bc0eb081582b72cc1b31e3d4076bfb52abf30987bd9f43858f6fe00fb908692",
   "highlights": [
-    "Nama printer baru otomatis unik ('NamaPrinter (LAN 9100)' bila label kosong) agar tidak bentrok dengan printer USB lama / Copy 1 / Copy 2",
-    "Input ubah 'Nama di PC ini' langsung pada Portal Koneksi Kawan sebelum klik Download Connect (.bat) atau Salin PowerShell",
-    "Tampilan tabel verifikasi Get-Printer di akhir skrip 1-Klik Connect agar nama & PortName (UPS_IP_Port) langsung terlihat jelas"
+    "Auto-Firewall 1-Klik di UniversalPrinterServer-Setup.exe: otomatis menawarkan buka Windows Firewall untuk Portal Kawan (9191) & Sharing TCP (9100-9110)",
+    "Auto-Start All Users di Setup.exe: jika dijalankan sebagai Admin, otomatis memasang shortcut Desktop/Start Menu & Startup untuk SEMUA akun Windows (Service & Operator)",
+    "Hot-Rebind HTTP Server (127.0.0.1 <-> 0.0.0.0 & ganti Port): perubahan HTTP Bind/Port langsung aktif otomatis tanpa perlu tutup-buka aplikasi"
   ]
 }
